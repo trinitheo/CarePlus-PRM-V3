@@ -7,6 +7,8 @@ export const SignInScreen: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isForgotPassword, setIsForgotPassword] = useState(false);
+  // Task 13: patients register their own login with the email their clinic invited.
+  const [isCreating, setIsCreating] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [resetSentMsg, setResetSentMsg] = useState<string | null>(null);
@@ -18,12 +20,22 @@ export const SignInScreen: React.FC = () => {
     setLoading(true);
 
     try {
-      if (sessionService.signIn) {
+      if (isCreating) {
+        if (password.length < 8) {
+          setErrorMsg('Use a password of at least 8 characters.');
+          return;
+        }
+        await sessionService.createAccount?.(email, password);
+      } else if (sessionService.signIn) {
         await sessionService.signIn(email, password);
       }
     } catch {
-      // Generic sign-in error to prevent account enumeration
-      setErrorMsg('Invalid email or password. Please check your credentials and try again.');
+      // Generic errors to prevent account enumeration
+      setErrorMsg(
+        isCreating
+          ? 'Could not create an account with this email. If you already have one, sign in instead.'
+          : 'Invalid email or password. Please check your credentials and try again.'
+      );
     } finally {
       setLoading(false);
     }
@@ -59,7 +71,9 @@ export const SignInScreen: React.FC = () => {
           <Heart className="w-6 h-6 fill-current" />
         </div>
         <h1 className={`text-2xl font-bold ${tokens.text.title}`}>CarePlus v2</h1>
-        <p className={`text-sm ${tokens.text.muted} mt-1`}>Sign in to access your clinic portal</p>
+        <p className={`text-sm ${tokens.text.muted} mt-1`}>
+          {isCreating ? 'Patients: create your login with the email your clinic invited' : 'Sign in to access your clinic portal'}
+        </p>
       </div>
 
       {errorMsg && (
@@ -108,7 +122,7 @@ export const SignInScreen: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex justify-end">
+          <div className={`flex justify-end ${isCreating ? 'hidden' : ''}`}>
             <button
               type="button"
               onClick={() => {
@@ -127,9 +141,25 @@ export const SignInScreen: React.FC = () => {
             disabled={loading}
             className="w-full mt-2 py-3 px-4 rounded-xl bg-primary-base hover:bg-primary-dark text-text-inverted font-semibold text-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
           >
-            {loading ? 'Signing in...' : 'Sign In'}
+            {loading ? (isCreating ? 'Creating account...' : 'Signing in...') : isCreating ? 'Create account' : 'Sign In'}
             <ArrowRight className="w-4 h-4" />
           </button>
+
+          {sessionService.createAccount && (
+            <p className={`text-xs text-center ${tokens.text.muted}`}>
+              {isCreating ? 'Already have a login? ' : 'Invited by your clinic? '}
+              <button
+                type="button"
+                onClick={() => {
+                  setIsCreating(!isCreating);
+                  setErrorMsg(null);
+                }}
+                className="text-primary-base font-semibold hover:underline cursor-pointer"
+              >
+                {isCreating ? 'Sign in' : 'Create a patient account'}
+              </button>
+            </p>
+          )}
         </form>
       ) : (
         <form onSubmit={handlePasswordReset} className="space-y-4">

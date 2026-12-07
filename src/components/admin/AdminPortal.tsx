@@ -7,6 +7,7 @@ import { tokens } from '../../theme/tokens';
 import { EMPTY_PATIENT_FORM, NewPatientFileForm, toNewPatientInput, type PatientFileFormValue } from './NewPatientFileForm';
 import { PatientMatchResults } from './PatientMatchResults';
 import { CareTeamManager } from './CareTeamManager';
+import { InvitePatientPanel } from './InvitePatientPanel';
 
 interface AdminPortalProps {
   currentUser: UserRecord;
@@ -153,6 +154,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ currentUser }) => {
                 : 'None on file'}
             </dd>
           </dl>
+          <InvitePatientPanel orgId={orgId} patient={outcome.patient} adminUid={currentUser.uid} />
           <div className="flex flex-wrap gap-3">
             <button
               type="button"

@@ -124,3 +124,17 @@ export interface PrescriptionRecord {
   discontinuedBy?: string;
   correctsId?: string;
 }
+
+/** Task 13: an admin's invite for a patient to link their own login to a patient file. */
+export type PatientInviteStatus = 'pending' | 'claimed' | 'cancelled';
+
+export interface PatientInvite {
+  orgId: string;
+  patientId: string;
+  email: string;
+  patientName: string;
+  orgName: string;
+  status: PatientInviteStatus;
+  createdAt?: string;
+  claimedAt?: string;
+}

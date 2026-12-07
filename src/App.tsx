@@ -9,6 +9,7 @@ import { PatientChartScreen } from './components/chart/PatientChartScreen';
 import { DirectoryScreen } from './components/directory/DirectoryScreen';
 import { SignInScreen } from './components/SignInScreen';
 import { AccountNotSetUpScreen } from './components/AccountNotSetUpScreen';
+import { PendingInvites } from './components/PendingInvitesScreen';
 import { ConfigurationErrorScreen } from './components/ConfigurationErrorScreen';
 import { tokens } from './theme/tokens';
 import { formatStaffName } from './services/staffProfile';
@@ -25,6 +26,8 @@ const RulesMatrix = import.meta.env.DEV
 const MainApp: React.FC<{ view?: 'directory' }> = ({ view }) => {
   const { orgId, patientId } = useParams<{ orgId: string; patientId: string }>();
   const [sessionState, setSessionState] = useState<SessionState>(sessionService.getState());
+  // Task 13: bumped after a patient accepts another clinic's invite, to reload their care teams.
+  const [teamsVersion, setTeamsVersion] = useState(0);
 
   useEffect(() => {
     const unsubscribe = sessionService.subscribe((state) => {
@@ -145,7 +148,11 @@ const MainApp: React.FC<{ view?: 'directory' }> = ({ view }) => {
             <p className={`text-sm ${tokens.text.muted}`}>Loading user session...</p>
           </div>
         ) : sessionState.status === 'notSetUp' ? (
-          <AccountNotSetUpScreen />
+          <AccountNotSetUpScreen
+            authUid={sessionState.authUid}
+            authEmail={sessionState.authEmail}
+            emailVerified={sessionState.emailVerified}
+          />
         ) : sessionState.status === 'error' ? (
           <div className="max-w-md mx-auto my-12 p-6 rounded-2xl border border-status-error/30 bg-status-error/10 text-center">
             <div className="text-sm font-semibold text-status-error mb-2">Session Error</div>
@@ -170,7 +177,17 @@ const MainApp: React.FC<{ view?: 'directory' }> = ({ view }) => {
           ) : isCareTeamMember ? (
             <PatientPanel currentUser={currentUser} />
           ) : currentUser.role === 'patient' ? (
-            <PatientCareTeamView currentUser={currentUser} />
+            <div className="space-y-6">
+              {/* Task 13: invites from another clinic for this patient login */}
+              {sessionState.emailVerified && sessionState.authEmail && (
+                <PendingInvites
+                  uid={currentUser.uid}
+                  email={sessionState.authEmail}
+                  onClaimed={() => setTeamsVersion((v) => v + 1)}
+                />
+              )}
+              <PatientCareTeamView key={teamsVersion} currentUser={currentUser} />
+            </div>
           ) : currentUser.role === 'admin' ? (
             <AdminPortal currentUser={currentUser} />
           ) : null

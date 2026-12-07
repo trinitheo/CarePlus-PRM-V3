@@ -63,6 +63,22 @@ service cloud.firestore {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields);
     }
 
+    // Task 13: a signed-in user whose email Firebase has verified, compared
+    // in lower case (invites store the email lower-cased).
+    function hasVerifiedEmail() {
+      return isAuthenticated() && !isPlatformOwner() &&
+        request.auth.token.email is string &&
+        request.auth.token.email_verified == true;
+    }
+
+    function verifiedEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function inviteFor(orgId, patientId) {
+      return /databases/$(database)/documents/organizations/$(orgId)/patient_invites/$(patientId);
+    }
+
     // Task 8: patient identity. MRNs and identity documents (national ID,
     // driver's permit) are unique within an organization, enforced by
     // create-only registries that must be written in the same transaction.
@@ -194,7 +210,22 @@ service cloud.firestore {
               get(/databases/$(database)/documents/users/$(request.resource.data.linkedUserId)).data.role == 'patient'))) ||
            ((isActiveCareTeamMember(orgId, patientId) ||
              (isAuthenticated() && resource.data.linkedUserId == request.auth.uid)) &&
-            onlyChanges(['phone', 'email'])));
+            onlyChanges(['phone', 'email'])) ||
+           // Task 13: the invited patient links this file to their own login,
+           // in the same batch that marks their invite claimed. Only an
+           // unlinked file, only to a patient account, only with a pending
+           // invite for their verified email.
+           (hasVerifiedEmail() &&
+            !('linkedUserId' in resource.data) &&
+            onlyChanges(['linkedUserId']) &&
+            request.resource.data.linkedUserId == request.auth.uid &&
+            existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+            getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'patient' &&
+            exists(inviteFor(orgId, patientId)) &&
+            get(inviteFor(orgId, patientId)).data.status == 'pending' &&
+            get(inviteFor(orgId, patientId)).data.email == verifiedEmail() &&
+            getAfter(inviteFor(orgId, patientId)).data.status == 'claimed' &&
+            getAfter(inviteFor(orgId, patientId)).data.claimedBy == request.auth.uid));
 
         allow delete: if false;
 
@@ -398,12 +429,60 @@ service cloud.firestore {
 
         allow delete: if false;
       }
+
+      // Task 13: patient portal invites. One per patient file (doc id ==
+      // patientId). The org admin invites an email; the owner of that
+      // verified email claims it, linking the file to their login.
+      match /patient_invites/{patientId} {
+        allow read: if isOrgAdmin(orgId) ||
+          (hasVerifiedEmail() && resource.data.email == verifiedEmail());
+
+        // Admin creates or replaces an invite for an unlinked patient file in
+        // their own org. A claimed invite can never be replaced.
+        allow create, update: if isOrgAdmin(orgId) &&
+          (resource == null || resource.data.status != 'claimed') &&
+          request.resource.data.keys().hasOnly(['patientId', 'email', 'patientName', 'orgName', 'status', 'createdAt', 'createdBy']) &&
+          request.resource.data.patientId == patientId &&
+          request.resource.data.status == 'pending' &&
+          request.resource.data.createdBy == request.auth.uid &&
+          request.resource.data.createdAt == request.time &&
+          request.resource.data.email is string &&
+          request.resource.data.email == request.resource.data.email.lower() &&
+          request.resource.data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$') &&
+          exists(/databases/$(database)/documents/organizations/$(orgId)/patients/$(patientId)) &&
+          !('linkedUserId' in get(/databases/$(database)/documents/organizations/$(orgId)/patients/$(patientId)).data) &&
+          request.resource.data.patientName == get(/databases/$(database)/documents/organizations/$(orgId)/patients/$(patientId)).data.firstName + ' ' + get(/databases/$(database)/documents/organizations/$(orgId)/patients/$(patientId)).data.lastName &&
+          request.resource.data.orgName == get(/databases/$(database)/documents/organizations/$(orgId)).data.name;
+
+        // Admin cancels a pending invite.
+        allow update: if isOrgAdmin(orgId) &&
+          resource.data.status == 'pending' &&
+          onlyChanges(['status']) &&
+          request.resource.data.status == 'cancelled';
+
+        // The invited patient claims it, in the same batch that links the file.
+        allow update: if hasVerifiedEmail() &&
+          resource.data.status == 'pending' &&
+          resource.data.email == verifiedEmail() &&
+          onlyChanges(['status', 'claimedBy', 'claimedAt']) &&
+          request.resource.data.status == 'claimed' &&
+          request.resource.data.claimedBy == request.auth.uid &&
+          request.resource.data.claimedAt == request.time &&
+          getAfter(/databases/$(database)/documents/organizations/$(orgId)/patients/$(patientId)).data.linkedUserId == request.auth.uid;
+
+        allow delete: if false;
+      }
     }
 
     // 4. Collection-group query for patients
     // A signed-in user may list patients documents where linkedUserId == their own uid
     match /{path=**}/patients/{patientId} {
       allow list: if isAuthenticated() && !isPlatformOwner() && resource.data.linkedUserId == request.auth.uid;
+    }
+
+    // Task 13: a verified email owner lists the invites sent to that email.
+    match /{path=**}/patient_invites/{patientId} {
+      allow list: if hasVerifiedEmail() && resource.data.email == verifiedEmail();
     }
 
     // 5. Root Users collection
@@ -453,7 +532,17 @@ service cloud.firestore {
          hasValidStaffProfile(request.resource.data)) ||
         (request.resource.data.keys().hasOnly(['displayName', 'email', 'phone', 'role']) &&
          isAnyAdmin() &&
-         request.resource.data.role == 'patient');
+         request.resource.data.role == 'patient') ||
+        // Task 13: a verified email owner creates their own patient account.
+        // Never another role; an existing account (staff included) is an
+        // update, not a create, so a staff login can never become a patient.
+        (hasVerifiedEmail() &&
+         userId == request.auth.uid &&
+         request.resource.data.keys().hasOnly(['displayName', 'email', 'role']) &&
+         request.resource.data.role == 'patient' &&
+         request.resource.data.email == verifiedEmail() &&
+         request.resource.data.displayName is string &&
+         request.resource.data.displayName.size() > 0);
 
       // update:
       // - orgId can never change (if present, must match existing)

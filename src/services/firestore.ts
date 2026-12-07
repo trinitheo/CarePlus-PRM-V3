@@ -27,7 +27,14 @@ import type {
   PatientIdentityInput,
   NewPatientInput,
 } from './types';
-import type { IdType } from '../types';
+import type { IdType, PatientInvite } from '../types';
+import {
+  cancelPatientInvite,
+  claimInvite,
+  getPatientInvite,
+  invitePatient,
+  listMyInvites,
+} from './patientInvites';
 import { searchPatientFiles, createPatientFile, addPatientId } from './patientFiles';
 import {
   listOrgStaff,
@@ -334,6 +341,26 @@ export class FirestoreDataService implements DataService {
     return getMyCareTeams(this.db, patientUid);
   }
 
+  async getPatientInvite(orgId: string, patientId: string): Promise<PatientInvite | null> {
+    return getPatientInvite(this.db, orgId, patientId);
+  }
+
+  async invitePatient(orgId: string, patientId: string, email: string, adminUid: string): Promise<PatientInvite> {
+    return invitePatient(this.db, orgId, patientId, email, adminUid);
+  }
+
+  async cancelPatientInvite(orgId: string, patientId: string): Promise<void> {
+    return cancelPatientInvite(this.db, orgId, patientId);
+  }
+
+  async listMyInvites(email: string): Promise<PatientInvite[]> {
+    return listMyInvites(this.db, email);
+  }
+
+  async claimInvite(invite: PatientInvite, uid: string, email: string): Promise<void> {
+    return claimInvite(this.db, invite, uid, email);
+  }
+
   async getPatientChart(orgId: string, patientId: string, uid: string): Promise<PatientChartData> {
     return getPatientChart(this.db, orgId, patientId, uid);
   }
@@ -393,6 +420,9 @@ import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
   signOut as firebaseSignOut,
+  createUserWithEmailAndPassword,
+  sendEmailVerification,
+  reload,
   sendPasswordResetEmail as firebaseSendPasswordResetEmail,
   type Auth,
 } from 'firebase/auth';
@@ -452,7 +482,16 @@ export class FirestoreSessionService implements SessionService {
     });
   }
 
+  private authInfo() {
+    const u = this.auth.currentUser;
+    return { authUid: u?.uid ?? null, authEmail: u?.email ?? null, emailVerified: u?.emailVerified ?? false };
+  }
+
   private watchUserDoc(uid: string) {
+    if (this.unsubscribeUserDoc) {
+      this.unsubscribeUserDoc();
+      this.unsubscribeUserDoc = undefined;
+    }
     const uRef = doc(this.db, 'users', uid);
     this.unsubscribeUserDoc = onSnapshot(
       uRef,
@@ -462,10 +501,11 @@ export class FirestoreSessionService implements SessionService {
           this.state = {
             status: 'signedIn',
             user: { ...data, uid: uSnap.id },
+            ...this.authInfo(),
           };
         } else {
           // Signed in but no /users document -> distinct notSetUp state
-          this.state = { status: 'notSetUp', user: null };
+          this.state = { status: 'notSetUp', user: null, ...this.authInfo() };
         }
         this.notify();
       },
@@ -514,6 +554,24 @@ export class FirestoreSessionService implements SessionService {
 
   async sendPasswordReset(email: string): Promise<void> {
     await firebaseSendPasswordResetEmail(this.auth, email);
+  }
+
+  async createAccount(email: string, password: string): Promise<void> {
+    const cred = await createUserWithEmailAndPassword(this.auth, email, password);
+    await sendEmailVerification(cred.user);
+  }
+
+  async sendVerificationEmail(): Promise<void> {
+    if (this.auth.currentUser) await sendEmailVerification(this.auth.currentUser);
+  }
+
+  async refreshSession(): Promise<void> {
+    const u = this.auth.currentUser;
+    if (!u) return;
+    await reload(u);
+    // New token so firestore.rules sees email_verified == true.
+    await u.getIdToken(true);
+    this.watchUserDoc(u.uid);
   }
 
   destroy() {

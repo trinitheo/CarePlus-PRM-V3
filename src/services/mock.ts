@@ -16,7 +16,8 @@ import type {
   PatientIdentityInput,
   NewPatientInput,
 } from './types';
-import type { IdType } from '../types';
+import type { IdType, PatientInvite } from '../types';
+import { PatientInviteError, normalizeInviteEmail, validateInviteEmail } from './patientInvites';
 import {
   classifyNameMatches,
   cleanIdentityInput,
@@ -49,6 +50,8 @@ export class MockDataService implements DataService {
   private mrnRegistry = new Map<string, string>();
   private idRegistry = new Map<string, string>();
   private mrnCounters = new Map<string, number>();
+  // Task 13: invites keyed by `${orgId}/${patientId}`
+  private invites = new Map<string, PatientInvite>();
 
   constructor() {
     this.users = new Map();
@@ -71,6 +74,7 @@ export class MockDataService implements DataService {
     this.mrnRegistry.clear();
     this.idRegistry.clear();
     this.mrnCounters.clear();
+    this.invites.clear();
     for (const org of CANONICAL_SEED.organizations) {
       this.orgNames.set(org.id, org.data.name);
     }
@@ -224,6 +228,77 @@ export class MockDataService implements DataService {
         },
       });
     }
+  }
+
+  /** Mock-only: find a seeded or registered account by email. */
+  findUserByEmail(email: string): UserRecord | null {
+    for (const u of this.users.values()) {
+      if (u.email?.toLowerCase() === email) return { ...u };
+    }
+    return null;
+  }
+
+  // Task 13: patient portal invites (same outcomes as patientInvites.ts; rules are proven in test/patient-invites.test.ts)
+  async getPatientInvite(orgId: string, patientId: string): Promise<PatientInvite | null> {
+    const inv = this.invites.get(`${orgId}/${patientId}`);
+    return inv ? { ...inv } : null;
+  }
+
+  async invitePatient(orgId: string, patientId: string, email: string, _adminUid: string): Promise<PatientInvite> {
+    const normalized = validateInviteEmail(email);
+    const pItem = this.patients.get(patientId);
+    if (!pItem || pItem.orgId !== orgId) throw new PatientInviteError('Patient file not found.');
+    if (pItem.patient.linkedUserId) {
+      throw new PatientInviteError('This patient file is already linked to a patient login.');
+    }
+    if (this.invites.get(`${orgId}/${patientId}`)?.status === 'claimed') {
+      throw new PatientInviteError('This invite has already been accepted.');
+    }
+    const invite: PatientInvite = {
+      orgId,
+      patientId,
+      email: normalized,
+      patientName: `${pItem.patient.firstName} ${pItem.patient.lastName}`,
+      orgName: this.orgNames.get(orgId) ?? orgId,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    };
+    this.invites.set(`${orgId}/${patientId}`, invite);
+    return { ...invite };
+  }
+
+  async cancelPatientInvite(orgId: string, patientId: string): Promise<void> {
+    const inv = this.invites.get(`${orgId}/${patientId}`);
+    if (!inv || inv.status !== 'pending') throw new PatientInviteError('No pending invite to cancel.');
+    inv.status = 'cancelled';
+  }
+
+  async listMyInvites(email: string): Promise<PatientInvite[]> {
+    const e = normalizeInviteEmail(email);
+    return Array.from(this.invites.values())
+      .filter((i) => i.email === e && i.status === 'pending')
+      .map((i) => ({ ...i }));
+  }
+
+  async claimInvite(invite: PatientInvite, uid: string, email: string): Promise<void> {
+    const inv = this.invites.get(`${invite.orgId}/${invite.patientId}`);
+    if (!inv || inv.status !== 'pending' || inv.email !== normalizeInviteEmail(email)) {
+      throw new PatientInviteError('This invite is no longer available.');
+    }
+    const existing = this.users.get(uid);
+    if (existing && existing.role !== 'patient') {
+      throw new PatientInviteError(
+        'This login belongs to a staff account. Register a separate patient login with a different email.'
+      );
+    }
+    const pItem = this.patients.get(invite.patientId);
+    if (!pItem || pItem.patient.linkedUserId) throw new PatientInviteError('This patient file is already linked.');
+    if (!existing) {
+      this.users.set(uid, { uid, role: 'patient', displayName: inv.patientName, email: inv.email } as UserRecord);
+    }
+    pItem.patient.linkedUserId = uid;
+    inv.status = 'claimed';
+    inv.claimedAt = new Date().toISOString();
   }
 
   async getPatientChart(orgId: string, patientId: string, uid: string): Promise<PatientChartData> {
@@ -513,6 +588,8 @@ export class MockDataService implements DataService {
 export class MockSessionService implements SessionService {
   private currentUser: UserRecord | null = null;
   private platformOwner = false;
+  /** Task 13: a login with no /users doc yet (a patient who registered but has not claimed an invite). */
+  private pendingLogin: { uid: string; email: string } | null = null;
   private listeners: Set<(state: SessionState) => void> = new Set();
   private dataService: MockDataService;
 
@@ -527,9 +604,15 @@ export class MockSessionService implements SessionService {
     if (this.platformOwner) {
       return { status: 'signedIn', user: null, platformOwner: { uid: MOCK_PLATFORM_OWNER_UID } };
     }
+    if (this.pendingLogin) {
+      return { status: 'notSetUp', user: null, authUid: this.pendingLogin.uid, authEmail: this.pendingLogin.email, emailVerified: true };
+    }
     return {
       status: this.currentUser ? 'signedIn' : 'signedOut',
       user: this.currentUser ? { ...this.currentUser } : null,
+      authUid: this.currentUser?.uid ?? null,
+      authEmail: this.currentUser?.email ?? null,
+      emailVerified: Boolean(this.currentUser),
     };
   }
 
@@ -553,6 +636,7 @@ export class MockSessionService implements SessionService {
   }
 
   async signInAs(uid: string): Promise<void> {
+    this.pendingLogin = null;
     this.platformOwner = uid === MOCK_PLATFORM_OWNER_UID;
     if (this.platformOwner) {
       this.currentUser = null;
@@ -572,12 +656,46 @@ export class MockSessionService implements SessionService {
     this.notify();
   }
 
+  /**
+   * Mock sign-in by email (password ignored). A seeded email signs in as that
+   * account; any other email acts as a verified login with no account yet,
+   * which is how a newly registered patient arrives.
+   */
   async signIn(email: string): Promise<void> {
-    // Basic mock sign in
+    const normalized = email.trim().toLowerCase();
+    const user = this.dataService.findUserByEmail(normalized);
+    this.platformOwner = false;
+    if (user) {
+      this.pendingLogin = null;
+      this.currentUser = user;
+    } else {
+      this.currentUser = null;
+      this.pendingLogin = { uid: `mock_login_${normalized}`, email: normalized };
+    }
+    this.notify();
+  }
+
+  async createAccount(email: string): Promise<void> {
+    await this.signIn(email);
+  }
+
+  async sendVerificationEmail(): Promise<void> {
+    // No-op mock: mock logins count as verified.
+  }
+
+  async refreshSession(): Promise<void> {
+    const uid = this.pendingLogin?.uid ?? this.currentUser?.uid;
+    if (!uid) return;
+    const user = await this.dataService.getUser(uid);
+    if (user) {
+      this.pendingLogin = null;
+      this.currentUser = user;
+    }
     this.notify();
   }
 
   async signOut(): Promise<void> {
+    this.pendingLogin = null;
     this.platformOwner = false;
     this.currentUser = null;
     this.notify();

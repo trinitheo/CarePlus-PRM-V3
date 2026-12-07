@@ -127,4 +127,22 @@ export const RULES_MATRIX_DATA: RuleMatrixRow[] = [
     admin: 'Denied (No Chart Access)',
     notes: 'Clinical notes are staff-only and restricted to active care team members.',
   },
+  {
+    collection: '/organizations/{orgId}/patient_invites',
+    operation: 'update',
+    clinician: 'Denied',
+    nurse: 'Denied',
+    patient: 'Allowed (Self)',
+    admin: 'Allowed (Org)',
+    notes: 'Task 13: admin invites an email to an unlinked file and may cancel a pending invite. The owner of that verified email claims it in the same batch that links the file. Never deleted.',
+  },
+  {
+    collection: '/users/{uid} (self-registration)',
+    operation: 'create',
+    clinician: 'Denied',
+    nurse: 'Denied',
+    patient: 'Allowed (Self)',
+    admin: 'Allowed (Org)',
+    notes: 'Task 13: a verified login may create only its own account, role patient, with its verified email. An existing (staff) account can never become a patient.',
+  },
 ];

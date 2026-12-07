@@ -6,7 +6,8 @@ import type {
   ClinicalNote,
   VitalRecord,
   PrescriptionRecord,
-  IdType
+  IdType,
+  PatientInvite
 } from '../types';
 import type { PatientFileDecision, PatientIdentityInput, NewPatientInput } from './patientMatching';
 import type { StaffProfileUpdate } from './staffProfile';
@@ -42,6 +43,16 @@ export interface DataService {
   getUser(userId: string): Promise<UserRecord | null>;
   getMyCareTeams(patientUid: string): Promise<PatientOrgCareTeam[]>;
   getPatientChart(orgId: string, patientId: string, uid: string): Promise<PatientChartData>;
+  /** Task 13 (admin): the invite on a patient file, if any. */
+  getPatientInvite(orgId: string, patientId: string): Promise<PatientInvite | null>;
+  /** Task 13 (admin): invite an email to link to an unlinked patient file. */
+  invitePatient(orgId: string, patientId: string, email: string, adminUid: string): Promise<PatientInvite>;
+  /** Task 13 (admin): cancel a pending invite. */
+  cancelPatientInvite(orgId: string, patientId: string): Promise<void>;
+  /** Task 13 (patient): pending invites for their verified email. */
+  listMyInvites(email: string): Promise<PatientInvite[]>;
+  /** Task 13 (patient): accept an invite, creating the patient account if needed. */
+  claimInvite(invite: PatientInvite, uid: string, email: string): Promise<void>;
   /** Task 8 (admin): search by ID, then name + DOB. Must run before any file is created. */
   searchPatientFiles(orgId: string, input: PatientIdentityInput): Promise<PatientFileDecision>;
   /** Task 8 (admin): re-runs the search and creates the file only if it allows creation. */
