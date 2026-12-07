@@ -65,6 +65,10 @@ export interface CareTeamMemberRecord {
   userId: string;
   role: 'clinician' | 'nurse';
   status: CareTeamStatus;
+  /** Copied from the staff account when added; the rules check it matches. */
+  displayName?: string;
+  /** When the entry was first created (stored field). */
+  createdAt?: string;
   joinedAt?: string;
   removedAt?: string;
 }

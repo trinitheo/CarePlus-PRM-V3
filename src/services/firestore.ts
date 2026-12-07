@@ -37,6 +37,7 @@ import {
   type StaffProfileUpdate,
 } from './directory';
 import type { SessionService, SessionState } from './session';
+import { getCareTeam, addCareTeamMember, removeCareTeamMember } from './careTeams';
 import { hasPlatformOwnerClaim, listOrganizations, type OrganizationSummary } from './platformOwner';
 
 /**
@@ -363,6 +364,20 @@ export class FirestoreDataService implements DataService {
 
   async listOrganizations(): Promise<OrganizationSummary[]> {
     return listOrganizations(this.db);
+  }
+
+  // ---- Task 11: admin builds a patient's care team ----
+
+  async getCareTeam(orgId: string, patientId: string): Promise<CareTeamMemberRecord[]> {
+    return getCareTeam(this.db, orgId, patientId);
+  }
+
+  async addCareTeamMember(orgId: string, patientId: string, staffUid: string): Promise<void> {
+    return addCareTeamMember(this.db, orgId, patientId, staffUid);
+  }
+
+  async removeCareTeamMember(orgId: string, patientId: string, staffUid: string): Promise<void> {
+    return removeCareTeamMember(this.db, orgId, patientId, staffUid);
   }
 }
 

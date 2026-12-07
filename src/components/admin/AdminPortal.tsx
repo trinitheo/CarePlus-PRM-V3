@@ -1,17 +1,19 @@
 import React, { useState } from 'react';
-import { AlertCircle, CheckCircle2, FilePlus2, RotateCcw, ShieldAlert } from 'lucide-react';
+import { AlertCircle, CheckCircle2, FilePlus2, RotateCcw, ShieldAlert, Users } from 'lucide-react';
 import type { IdType, PatientRecord, UserRecord } from '../../types';
 import { dataService, type PatientFileDecision } from '../../services';
 import { ID_TYPE_LABELS } from '../../services/patientMatching';
 import { tokens } from '../../theme/tokens';
 import { EMPTY_PATIENT_FORM, NewPatientFileForm, toNewPatientInput, type PatientFileFormValue } from './NewPatientFileForm';
 import { PatientMatchResults } from './PatientMatchResults';
+import { CareTeamManager } from './CareTeamManager';
 
 interface AdminPortalProps {
   currentUser: UserRecord;
 }
 
 type Outcome = { kind: 'created' | 'reused'; patient: PatientRecord };
+type AdminTab = 'files' | 'teams';
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : 'Something went wrong. Try again.';
@@ -24,6 +26,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ currentUser }) => {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<AdminTab>('files');
+  const [teamPatientId, setTeamPatientId] = useState<string | null>(null);
 
   if (!orgId) {
     return (
@@ -75,8 +79,46 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ currentUser }) => {
     setDecision(null);
   };
 
+  // Task 11: straight from the new (or reused) file to building its care team.
+  const openCareTeam = (patientId: string) => {
+    setTeamPatientId(patientId);
+    setTab('teams');
+  };
+
+  const tabClass = (t: AdminTab) =>
+    `min-h-[44px] px-4 rounded-lg text-sm font-semibold flex items-center gap-2 cursor-pointer ${
+      tab === t ? tokens.primary.base : `${tokens.surfaces.hover} ${tokens.text.body}`
+    }`;
+
+  const tabs = (
+    <div role="tablist" aria-label="Admin" className={`p-1.5 rounded-xl border inline-flex gap-1 ${tokens.surfaces.card} ${tokens.borders.default}`}>
+      <button type="button" role="tab" aria-selected={tab === 'files'} onClick={() => setTab('files')} className={tabClass('files')}>
+        <FilePlus2 className="w-4 h-4" /> New patient file
+      </button>
+      <button type="button" role="tab" aria-selected={tab === 'teams'} onClick={() => setTab('teams')} className={tabClass('teams')}>
+        <Users className="w-4 h-4" /> Care teams
+      </button>
+    </div>
+  );
+
+  if (tab === 'teams') {
+    return (
+      <div className="space-y-6">
+        {tabs}
+        <div>
+          <h1 className={`text-xl font-bold ${tokens.text.title}`}>Care teams</h1>
+          <p className={`text-sm ${tokens.text.muted}`}>
+            Add or remove the clinicians and nurses caring for a patient. Only active members can open the chart.
+          </p>
+        </div>
+        <CareTeamManager key={teamPatientId ?? 'none'} orgId={orgId} initialPatientId={teamPatientId} />
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-3xl mx-auto space-y-6">
+      {tabs}
       <div className="flex items-start gap-3">
         <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${tokens.primary.subtle}`}>
           <FilePlus2 className="w-5 h-5" />
@@ -111,13 +153,22 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ currentUser }) => {
                 : 'None on file'}
             </dd>
           </dl>
-          <button
-            type="button"
-            onClick={startOver}
-            className={`min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold border flex items-center gap-2 cursor-pointer ${tokens.borders.default} ${tokens.surfaces.hover} ${tokens.text.title}`}
-          >
-            <RotateCcw className="w-4 h-4" /> Start another
-          </button>
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={() => openCareTeam(outcome.patient.id)}
+              className={`min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 cursor-pointer ${tokens.primary.base}`}
+            >
+              <Users className="w-4 h-4" /> Set up care team
+            </button>
+            <button
+              type="button"
+              onClick={startOver}
+              className={`min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold border flex items-center gap-2 cursor-pointer ${tokens.borders.default} ${tokens.surfaces.hover} ${tokens.text.title}`}
+            >
+              <RotateCcw className="w-4 h-4" /> Start another
+            </button>
+          </div>
         </section>
       ) : (
         <>

@@ -31,6 +31,7 @@ import {
 import type { SessionService, SessionState } from './session';
 import { validateStaffProfileUpdate, type StaffProfileUpdate } from './staffProfile';
 import type { OrganizationSummary } from './platformOwner';
+import { CareTeamError, careTeamEntryId } from './careTeams';
 
 /** Dev switcher id for the mock platform owner. Mirrors the platformOwner auth claim; there is no user document. */
 export const MOCK_PLATFORM_OWNER_UID = 'platform_owner';
@@ -130,6 +131,8 @@ export class MockDataService implements DataService {
           userId: ct.entry.data.userId,
           role: ct.entry.data.role,
           status: ct.entry.data.status,
+          displayName: ct.entry.data.displayName,
+          createdAt: ct.entry.data.createdAt,
           joinedAt: ct.entry.data.createdAt,
         },
       });
@@ -456,6 +459,49 @@ export class MockDataService implements DataService {
   }
 
   // ---- Task 10: platform owner ----
+
+  // ---- Task 11: admin builds a patient's care team (same outcomes as careTeams.ts) ----
+
+  async getCareTeam(orgId: string, patientId: string): Promise<CareTeamMemberRecord[]> {
+    return this.careTeams
+      .filter((ct) => ct.orgId === orgId && ct.record.patientId === patientId)
+      .map((ct) => ({ ...ct.record }));
+  }
+
+  async addCareTeamMember(orgId: string, patientId: string, staffUid: string): Promise<void> {
+    const item = this.patients.get(patientId);
+    if (!item || item.orgId !== orgId) throw new CareTeamError('Patient file not found in this organisation.');
+    const staff = this.users.get(staffUid);
+    if (!staff) throw new CareTeamError('Staff account not found.');
+    if (staff.orgId !== orgId) throw new CareTeamError('This person works at another organisation.');
+    if (staff.role !== 'clinician' && staff.role !== 'nurse') {
+      throw new CareTeamError('Only clinicians and nurses can be on a care team.');
+    }
+    const id = careTeamEntryId(patientId, staffUid);
+    const existing = this.careTeams.find((ct) => ct.orgId === orgId && ct.record.id === id);
+    if (!existing) {
+      const createdAt = new Date().toISOString();
+      this.careTeams.push({
+        orgId,
+        record: { id, patientId, userId: staffUid, role: staff.role, displayName: staff.displayName, status: 'active', createdAt, joinedAt: createdAt },
+      });
+      return;
+    }
+    if (existing.record.status === 'active') {
+      throw new CareTeamError(`${staff.displayName} is already on this care team.`);
+    }
+    existing.record = { ...existing.record, status: 'active' };
+    delete existing.record.removedAt;
+  }
+
+  async removeCareTeamMember(orgId: string, patientId: string, staffUid: string): Promise<void> {
+    const id = careTeamEntryId(patientId, staffUid);
+    const existing = this.careTeams.find((ct) => ct.orgId === orgId && ct.record.id === id);
+    if (!existing || existing.record.status !== 'active') {
+      throw new CareTeamError('This person is not an active member of the care team.');
+    }
+    existing.record = { ...existing.record, status: 'removed', removedAt: new Date().toISOString() };
+  }
 
   async listOrganizations(): Promise<OrganizationSummary[]> {
     return Array.from(this.orgNames.entries())

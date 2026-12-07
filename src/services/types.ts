@@ -58,4 +58,10 @@ export interface DataService {
   updateStaffProfile(staff: Pick<UserRecord, 'uid' | 'role'>, update: StaffProfileUpdate): Promise<void>;
   /** Task 10 (platform owner only): every organisation, for the directory's Clinic selector. */
   listOrganizations(): Promise<OrganizationSummary[]>;
+  /** Task 11 (admin): every care team entry for the patient, active and removed. */
+  getCareTeam(orgId: string, patientId: string): Promise<CareTeamMemberRecord[]>;
+  /** Task 11 (admin): add a clinician or nurse, or re-activate a removed member. */
+  addCareTeamMember(orgId: string, patientId: string, staffUid: string): Promise<void>;
+  /** Task 11 (admin): mark an active member removed. Nothing is deleted. */
+  removeCareTeamMember(orgId: string, patientId: string, staffUid: string): Promise<void>;
 }
