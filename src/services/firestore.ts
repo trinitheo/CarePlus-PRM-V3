@@ -29,6 +29,13 @@ import type {
 } from './types';
 import type { IdType } from '../types';
 import { searchPatientFiles, createPatientFile, addPatientId } from './patientFiles';
+import {
+  listOrgStaff,
+  listOrgPatients,
+  getActiveTeamMemberIds,
+  updateStaffProfile,
+  type StaffProfileUpdate,
+} from './directory';
 import type { SessionService, SessionState } from './session';
 
 /**
@@ -331,6 +338,24 @@ export class FirestoreDataService implements DataService {
 
   async addPatientId(orgId: string, patientId: string, idType: IdType, idNumber: string): Promise<PatientRecord> {
     return addPatientId(this.db, orgId, patientId, idType, idNumber);
+  }
+
+  // ---- Task 9: clinician directory ----
+
+  async listOrgStaff(orgId: string): Promise<UserRecord[]> {
+    return listOrgStaff(this.db, orgId);
+  }
+
+  async listOrgPatients(orgId: string): Promise<PatientRecord[]> {
+    return listOrgPatients(this.db, orgId);
+  }
+
+  async getActiveTeamMemberIds(orgId: string, patientId: string): Promise<string[]> {
+    return getActiveTeamMemberIds(this.db, orgId, patientId);
+  }
+
+  async updateStaffProfile(staff: Pick<UserRecord, 'uid' | 'role'>, update: StaffProfileUpdate): Promise<void> {
+    return updateStaffProfile(this.db, staff, update);
   }
 }
 

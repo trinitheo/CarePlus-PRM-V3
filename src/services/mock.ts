@@ -29,6 +29,7 @@ import {
   validateIdentityInput,
 } from './patientMatching';
 import type { SessionService, SessionState } from './session';
+import { validateStaffProfileUpdate, type StaffProfileUpdate } from './staffProfile';
 import { CANONICAL_SEED } from './seed';
 
 export class MockDataService implements DataService {
@@ -90,6 +91,8 @@ export class MockDataService implements DataService {
         email: s.data.email,
         phone: s.data.phone,
         orgId: s.data.orgId,
+        ...(s.data.specialty ? { specialty: s.data.specialty } : {}),
+        ...(s.data.seniority ? { seniority: s.data.seniority } : {}),
       } as any);
     }
 
@@ -417,6 +420,36 @@ export class MockDataService implements DataService {
     this.idRegistry.set(key, patientId);
     return { ...item.patient };
   }
+
+  // ---- Task 9: clinician directory ----
+
+  async listOrgStaff(orgId: string): Promise<UserRecord[]> {
+    return Array.from(this.users.values())
+      .filter((u) => u.orgId === orgId && (u.role === 'clinician' || u.role === 'nurse'))
+      .map((u) => ({ ...u }));
+  }
+
+  async listOrgPatients(orgId: string): Promise<PatientRecord[]> {
+    return this.orgPatients(orgId);
+  }
+
+  async getActiveTeamMemberIds(orgId: string, patientId: string): Promise<string[]> {
+    return this.careTeams
+      .filter((ct) => ct.orgId === orgId && ct.record.patientId === patientId && ct.record.status === 'active')
+      .map((ct) => ct.record.userId);
+  }
+
+  async updateStaffProfile(staff: Pick<UserRecord, 'uid' | 'role'>, update: StaffProfileUpdate): Promise<void> {
+    validateStaffProfileUpdate(staff.role, update);
+    const user = this.users.get(staff.uid);
+    if (!user) throw new Error('Staff account not found.');
+    const next: UserRecord = { ...user };
+    delete next.specialty;
+    delete next.seniority;
+    if (update.specialty) next.specialty = update.specialty;
+    if (update.seniority) next.seniority = update.seniority;
+    this.users.set(staff.uid, next);
+  }
 }
 
 export class MockSessionService implements SessionService {
@@ -426,16 +459,9 @@ export class MockSessionService implements SessionService {
 
   constructor(dataService: MockDataService) {
     this.dataService = dataService;
-    // Default to first clinician in mock mode
-    const defaultUser = {
-      uid: 'dr_smith',
-      displayName: 'Dr. Sarah Smith',
-      email: 'smith@careplus.test',
-      phone: '+15550000002',
-      role: 'clinician' as const,
-      orgId: 'clinic_a',
-    } as any;
-    this.currentUser = defaultUser;
+    // Default to first clinician in mock mode, built from the seed so it carries every field
+    const seedUser = CANONICAL_SEED.staffUsers.find((s) => s.id === 'dr_smith');
+    this.currentUser = seedUser ? ({ uid: seedUser.id, ...seedUser.data } as UserRecord) : null;
   }
 
   getState(): SessionState {

@@ -28,6 +28,16 @@ export const RULES_MATRIX_DATA: RuleMatrixRow[] = [
     notes: 'Admin creates staff/user records within their org. Role & orgId immutable once set.',
   },
   {
+    collection: '/users/{userId}',
+    operation: 'update',
+    clinician: 'Allowed (Own / Auth)',
+    nurse: 'Allowed (Own / Auth)',
+    patient: 'Allowed (Self)',
+    admin: 'Allowed (Org)',
+    notes:
+      'Task 9: self may change only displayName and phone. Only an admin of the same org sets role, specialty (fixed list; clinicians and nurses) and seniority (senior/junior/intern; clinicians only). Nobody sets their own specialty or seniority.',
+  },
+  {
     collection: '/organizations/{orgId}/patients',
     operation: 'read',
     clinician: 'Allowed (Care Team)',

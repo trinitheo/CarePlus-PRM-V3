@@ -15,6 +15,10 @@ export interface StaffUserSeedData {
   phone: string;
   role: 'clinician' | 'nurse' | 'admin';
   orgId: string;
+  /** Task 9: one of SPECIALTIES (clinicians and nurses only). */
+  specialty?: string;
+  /** Task 9: clinicians only. */
+  seniority?: 'senior' | 'junior' | 'intern';
 }
 
 export interface PatientUserSeedData {
@@ -166,6 +170,8 @@ export const CANONICAL_SEED: CanonicalSeedData = {
         phone: '+15550000002',
         role: 'clinician',
         orgId: 'clinic_a',
+        specialty: 'Oncology',
+        seniority: 'senior',
       },
     },
     {
@@ -176,6 +182,8 @@ export const CANONICAL_SEED: CanonicalSeedData = {
         phone: '+15550000003',
         role: 'clinician',
         orgId: 'clinic_a',
+        specialty: 'Haematology',
+        seniority: 'junior',
       },
     },
     {
@@ -186,6 +194,8 @@ export const CANONICAL_SEED: CanonicalSeedData = {
         phone: '+15550000004',
         role: 'clinician',
         orgId: 'clinic_a',
+        specialty: 'General Medicine',
+        seniority: 'intern',
       },
     },
     {
@@ -196,6 +206,7 @@ export const CANONICAL_SEED: CanonicalSeedData = {
         phone: '+15550000005',
         role: 'nurse',
         orgId: 'clinic_a',
+        specialty: 'Oncology Nursing',
       },
     },
     {
@@ -206,6 +217,8 @@ export const CANONICAL_SEED: CanonicalSeedData = {
         phone: '+15550000006',
         role: 'clinician',
         orgId: 'clinic_a',
+        specialty: 'Radiation Oncology',
+        seniority: 'junior',
       },
     },
     {
@@ -216,6 +229,8 @@ export const CANONICAL_SEED: CanonicalSeedData = {
         phone: '+15550000007',
         role: 'clinician',
         orgId: 'clinic_b',
+        specialty: 'Palliative Care',
+        seniority: 'senior',
       },
     },
   ],

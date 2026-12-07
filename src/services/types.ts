@@ -9,6 +9,9 @@ import type {
   IdType
 } from '../types';
 import type { PatientFileDecision, PatientIdentityInput, NewPatientInput } from './patientMatching';
+import type { StaffProfileUpdate } from './staffProfile';
+
+export type { StaffProfileUpdate } from './staffProfile';
 
 export type { PatientFileDecision, PatientIdentityInput, NewPatientInput } from './patientMatching';
 
@@ -42,4 +45,12 @@ export interface DataService {
   createPatientFile(orgId: string, input: NewPatientInput): Promise<PatientRecord>;
   /** Task 8 (admin): adds an identity document to a file that has none. */
   addPatientId(orgId: string, patientId: string, idType: IdType, idNumber: string): Promise<PatientRecord>;
+  /** Task 9: the organisation's clinicians and nurses (any staff member of that organisation). */
+  listOrgStaff(orgId: string): Promise<UserRecord[]>;
+  /** Task 9 (admin): every patient file in the organisation, for the directory's care-team filter. */
+  listOrgPatients(orgId: string): Promise<PatientRecord[]>;
+  /** Task 9: user ids on the patient's active care team (admin, or an active member of that team). */
+  getActiveTeamMemberIds(orgId: string, patientId: string): Promise<string[]>;
+  /** Task 9 (admin): set or clear a staff member's specialty and seniority. */
+  updateStaffProfile(staff: Pick<UserRecord, 'uid' | 'role'>, update: StaffProfileUpdate): Promise<void>;
 }

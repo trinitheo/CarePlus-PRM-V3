@@ -1,15 +1,17 @@
 import React, { useEffect, useState, lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Link, useParams } from 'react-router-dom';
-import { Heart, Shield, LogOut } from 'lucide-react';
+import { Heart, Shield, LogOut, Users } from 'lucide-react';
 import { sessionService, type SessionState } from './services';
 import { PatientPanel } from './components/PatientPanel';
 import { PatientCareTeamView } from './components/PatientCareTeamView';
 import { AdminPortal } from './components/admin/AdminPortal';
 import { PatientChartScreen } from './components/chart/PatientChartScreen';
+import { DirectoryScreen } from './components/directory/DirectoryScreen';
 import { SignInScreen } from './components/SignInScreen';
 import { AccountNotSetUpScreen } from './components/AccountNotSetUpScreen';
 import { ConfigurationErrorScreen } from './components/ConfigurationErrorScreen';
 import { tokens } from './theme/tokens';
+import { formatStaffName } from './services/staffProfile';
 
 // Lazy-load dev-only components so they are entirely excluded from production
 const DevUserSwitcher = import.meta.env.DEV
@@ -20,7 +22,7 @@ const RulesMatrix = import.meta.env.DEV
   ? lazy(() => import('./dev/RulesMatrix').then((m) => ({ default: m.RulesMatrix })))
   : null;
 
-const MainApp: React.FC = () => {
+const MainApp: React.FC<{ view?: 'directory' }> = ({ view }) => {
   const { orgId, patientId } = useParams<{ orgId: string; patientId: string }>();
   const [sessionState, setSessionState] = useState<SessionState>(sessionService.getState());
 
@@ -39,6 +41,7 @@ const MainApp: React.FC = () => {
 
   const currentUser = sessionState.user;
   const isCareTeamMember = currentUser?.role === 'clinician' || currentUser?.role === 'nurse';
+  const isStaff = isCareTeamMember || currentUser?.role === 'admin';
 
   const handleSignOut = async () => {
     if (sessionService.signOut) {
@@ -62,6 +65,16 @@ const MainApp: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-4">
+            {sessionState.status === 'signedIn' && isStaff && (
+              <Link
+                to="/directory"
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border ${tokens.surfaces.card} ${tokens.borders.default} ${tokens.surfaces.hover} ${tokens.text.body}`}
+              >
+                <Users className="w-3.5 h-3.5 text-primary-base" />
+                Directory
+              </Link>
+            )}
+
             {import.meta.env.DEV && RulesMatrix && (
               <Link
                 to="/dev/rules"
@@ -75,7 +88,7 @@ const MainApp: React.FC = () => {
             {currentUser && (
               <div className="flex items-center gap-3 pl-2 border-l border-border-default">
                 <div className="text-right hidden sm:block">
-                  <div className={`text-xs font-semibold ${tokens.text.title}`}>{currentUser.displayName}</div>
+                  <div className={`text-xs font-semibold ${tokens.text.title}`}>{formatStaffName(currentUser)}</div>
                   <div className="text-[10px] text-text-muted">{currentUser.email}</div>
                 </div>
                 <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${tokens.roles[currentUser.role]}`}>
@@ -131,7 +144,9 @@ const MainApp: React.FC = () => {
             )}
           </div>
         ) : sessionState.status === 'signedIn' && currentUser ? (
-          orgId && patientId ? (
+          view === 'directory' && isStaff ? (
+            <DirectoryScreen currentUser={currentUser} />
+          ) : orgId && patientId ? (
             <PatientChartScreen currentUser={currentUser} />
           ) : isCareTeamMember ? (
             <PatientPanel currentUser={currentUser} />
@@ -154,6 +169,7 @@ export function App() {
       <Routes>
         <Route path="/" element={<MainApp />} />
         <Route path="/patients/:orgId/:patientId" element={<MainApp />} />
+        <Route path="/directory" element={<MainApp view="directory" />} />
         {import.meta.env.DEV && RulesMatrix && (
           <Route
             path="/dev/rules"

@@ -102,6 +102,26 @@ service cloud.firestore {
               idRegisteredAfter(orgId, patientId, request.resource.data));
     }
 
+    // Task 9: staff profile fields for the clinician directory. Only an admin of
+    // the staff member's organisation sets them (users create/update below).
+    // The specialty list must match SPECIALTIES in src/services/staffProfile.ts.
+    function isValidSpecialty(value) {
+      return value in [
+        'General Medicine', 'Oncology', 'Haematology', 'Radiation Oncology',
+        'Surgery', 'Anaesthesia', 'Paediatrics', 'Obstetrics & Gynaecology',
+        'Cardiology', 'Emergency Medicine', 'Palliative Care', 'Psychiatry',
+        'Radiology', 'Pharmacy', 'General Nursing', 'Oncology Nursing'
+      ];
+    }
+
+    // Specialty: clinicians and nurses only. Seniority: clinicians only.
+    function hasValidStaffProfile(data) {
+      return (!('specialty' in data) ||
+              (data.role in ['clinician', 'nurse'] && isValidSpecialty(data.specialty))) &&
+             (!('seniority' in data) ||
+              (data.role == 'clinician' && data.seniority in ['senior', 'junior', 'intern']));
+    }
+
     // 1. Organizations
     match /organizations/{orgId} {
       // Platform owner can create. Must contain name, createdAt, and firstAdminUid.
@@ -422,10 +442,11 @@ service cloud.firestore {
          !exists(/databases/$(database)/documents/users/$(userId)) &&
          exists(/databases/$(database)/documents/organizations/$(request.resource.data.orgId)) &&
          get(/databases/$(database)/documents/organizations/$(request.resource.data.orgId)).data.firstAdminUid == userId) ||
-        (request.resource.data.keys().hasOnly(['displayName', 'email', 'phone', 'role', 'orgId']) &&
+        (request.resource.data.keys().hasOnly(['displayName', 'email', 'phone', 'role', 'orgId', 'specialty', 'seniority']) &&
          request.resource.data.orgId is string &&
          isOrgAdmin(request.resource.data.orgId) &&
-         request.resource.data.role in ['clinician', 'nurse', 'admin']) ||
+         request.resource.data.role in ['clinician', 'nurse', 'admin'] &&
+         hasValidStaffProfile(request.resource.data)) ||
         (request.resource.data.keys().hasOnly(['displayName', 'email', 'phone', 'role']) &&
          isAnyAdmin() &&
          request.resource.data.role == 'patient');
@@ -436,6 +457,8 @@ service cloud.firestore {
       // - Org admin may change role of staff in their own organization (clinician, nurse, admin only)
       // - Org admin cannot edit patient accounts
       // - Org admin cannot change their own role (userId != request.auth.uid)
+      // - Task 9: org admin may set specialty and seniority on staff in their
+      //   own organization; self can never change them
       allow update: if
         // orgId immutability check: explicit condition to avoid evaluation error when adding or removing orgId
         (('orgId' in resource.data) == ('orgId' in request.resource.data)) &&
@@ -445,8 +468,9 @@ service cloud.firestore {
           resource.data.orgId is string &&
           isOrgAdmin(resource.data.orgId) &&
           userId != request.auth.uid &&
-          onlyChanges(['role']) &&
-          request.resource.data.role in ['clinician', 'nurse', 'admin']));
+          onlyChanges(['role', 'specialty', 'seniority']) &&
+          request.resource.data.role in ['clinician', 'nurse', 'admin'] &&
+          hasValidStaffProfile(request.resource.data)));
 
       allow delete: if false;
     }

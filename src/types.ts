@@ -15,6 +15,10 @@ export interface UserRecord {
   email?: string;
   orgId?: string;
   createdAt?: string;
+  /** Task 9: clinicians and nurses only; one of SPECIALTIES. Set by admin. */
+  specialty?: string;
+  /** Task 9: clinicians only. Set by admin. Shown as (S)/(J)/(I) after the name. */
+  seniority?: 'senior' | 'junior' | 'intern';
 }
 
 export type Gender = 'male' | 'female' | 'other' | 'undisclosed';
