@@ -168,7 +168,7 @@ export const PatientChartScreen: React.FC<PatientChartScreenProps> = ({ currentU
           {/* NEWS2 Status Box */}
           <div className="p-4 rounded-xl bg-surface-muted border border-border-subtle shrink-0 max-w-md w-full lg:w-auto">
             <div className="text-xs uppercase font-semibold text-text-muted flex items-center justify-between gap-4 pb-1">
-              <span>NEWS2 Score</span>
+              <span>Health Score</span>
               {news2Info.latestReading && (
                 <span className="text-text-muted">{news2Info.latestReading.ageText}</span>
               )}
@@ -209,7 +209,7 @@ export const PatientChartScreen: React.FC<PatientChartScreenProps> = ({ currentU
                     Last complete: Score <strong>{news2Info.latestCompleteReading.total}</strong> ({news2Info.latestCompleteReading.band}) • {news2Info.latestCompleteReading.ageText}
                   </div>
                 ) : (
-                  <div className="text-xs text-text-muted">No prior complete NEWS2 reading</div>
+                  <div className="text-xs text-text-muted">No prior complete Health Score</div>
                 )}
               </div>
             ) : (

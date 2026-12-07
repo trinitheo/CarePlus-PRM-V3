@@ -42,6 +42,8 @@ export interface DataService {
   getUser(userId: string): Promise<UserRecord | null>;
   getMyCareTeams(patientUid: string): Promise<PatientOrgCareTeam[]>;
   getPatientChart(orgId: string, patientId: string, uid: string): Promise<PatientChartData>;
+  /** Task 12 (patient): own vitals for "Your Health Score". Rules deny anyone not linked or on the team. */
+  getMyVitals(orgId: string, patientId: string, patientUid: string): Promise<VitalRecord[]>;
   /** Task 8 (admin): search by ID, then name + DOB. Must run before any file is created. */
   searchPatientFiles(orgId: string, input: PatientIdentityInput): Promise<PatientFileDecision>;
   /** Task 8 (admin): re-runs the search and creates the file only if it allows creation. */

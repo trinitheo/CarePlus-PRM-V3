@@ -195,7 +195,7 @@ export const ChartVitalsTab: React.FC<ChartVitalsTabProps> = ({ chart }) => {
                 {/* Discrete NEWS2 Evaluation for this Reading */}
                 <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle text-xs">
                   <div className="flex items-center gap-2">
-                    <span className="font-semibold text-text-title">NEWS2 for this reading:</span>
+                    <span className="font-semibold text-text-title">Health Score for this reading:</span>
                     {news2.complete ? (
                       <span className="flex items-center gap-2">
                         <span className="font-bold text-sm text-text-title">Score: {news2.total}</span>

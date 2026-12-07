@@ -164,6 +164,38 @@ export async function getMyCareTeams(
   return orgCareTeams;
 }
 
+/**
+ * Task 12: a patient's vitals, newest first. Rules allow active care-team
+ * members and the linked patient; everyone else is denied.
+ */
+export async function getPatientVitals(db: any, orgId: string, patientId: string): Promise<VitalRecord[]> {
+  const vitalsRef = collection(db, 'organizations', orgId, 'patients', patientId, 'vitals');
+  const vitalsSnap = await getDocs(vitalsRef);
+  return vitalsSnap.docs
+    .map((d) => {
+      const data = d.data() as any;
+      let recAt = data.recordedAt;
+      if (recAt && typeof recAt === 'object' && typeof recAt.toDate === 'function') {
+        recAt = recAt.toDate().toISOString();
+      }
+      let creAt = data.createdAt;
+      if (creAt && typeof creAt === 'object' && typeof creAt.toDate === 'function') {
+        creAt = creAt.toDate().toISOString();
+      }
+      return {
+        id: d.id,
+        ...data,
+        recordedAt: recAt,
+        createdAt: creAt,
+      } as VitalRecord;
+    })
+    .sort((a, b) => {
+      const aTime = a.recordedAt ? Date.parse(a.recordedAt) : 0;
+      const bTime = b.recordedAt ? Date.parse(b.recordedAt) : 0;
+      return bTime - aTime;
+    });
+}
+
 export async function getPatientChart(
   db: any,
   orgId: string,
@@ -192,31 +224,7 @@ export async function getPatientChart(
   }));
 
   // 3. Vitals subcollection (sorted newest first by recordedAt)
-  const vitalsRef = collection(db, 'organizations', orgId, 'patients', patientId, 'vitals');
-  const vitalsSnap = await getDocs(vitalsRef);
-  const vitals: VitalRecord[] = vitalsSnap.docs
-    .map((d) => {
-      const data = d.data() as any;
-      let recAt = data.recordedAt;
-      if (recAt && typeof recAt === 'object' && typeof recAt.toDate === 'function') {
-        recAt = recAt.toDate().toISOString();
-      }
-      let creAt = data.createdAt;
-      if (creAt && typeof creAt === 'object' && typeof creAt.toDate === 'function') {
-        creAt = creAt.toDate().toISOString();
-      }
-      return {
-        id: d.id,
-        ...data,
-        recordedAt: recAt,
-        createdAt: creAt,
-      } as VitalRecord;
-    })
-    .sort((a, b) => {
-      const aTime = a.recordedAt ? Date.parse(a.recordedAt) : 0;
-      const bTime = b.recordedAt ? Date.parse(b.recordedAt) : 0;
-      return bTime - aTime;
-    });
+  const vitals = await getPatientVitals(db, orgId, patientId);
 
   // 4. Notes: ONLY the two allowed query shapes!
   // a) Final notes: where('status', '==', 'final')
@@ -324,6 +332,11 @@ export class FirestoreDataService implements DataService {
 
   async getMyCareTeams(patientUid: string): Promise<PatientOrgCareTeam[]> {
     return getMyCareTeams(this.db, patientUid);
+  }
+
+  async getMyVitals(orgId: string, patientId: string, _patientUid: string): Promise<VitalRecord[]> {
+    // Security is the rules: only the linked patient (or the active team) can read.
+    return getPatientVitals(this.db, orgId, patientId);
   }
 
   async getPatientChart(orgId: string, patientId: string, uid: string): Promise<PatientChartData> {
