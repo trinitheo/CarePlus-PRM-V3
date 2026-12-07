@@ -37,6 +37,7 @@ import {
   type StaffProfileUpdate,
 } from './directory';
 import type { SessionService, SessionState } from './session';
+import { hasPlatformOwnerClaim, listOrganizations, type OrganizationSummary } from './platformOwner';
 
 /**
  * Real production query used for staff (clinician/nurse) patient panel.
@@ -357,6 +358,12 @@ export class FirestoreDataService implements DataService {
   async updateStaffProfile(staff: Pick<UserRecord, 'uid' | 'role'>, update: StaffProfileUpdate): Promise<void> {
     return updateStaffProfile(this.db, staff, update);
   }
+
+  // ---- Task 10: platform owner ----
+
+  async listOrganizations(): Promise<OrganizationSummary[]> {
+    return listOrganizations(this.db);
+  }
 }
 
 import {
@@ -379,6 +386,7 @@ export class FirestoreSessionService implements SessionService {
   private listeners: Set<(state: SessionState) => void> = new Set();
   private unsubscribeAuth?: () => void;
   private unsubscribeUserDoc?: () => void;
+  private authGeneration = 0;
 
   constructor(auth: Auth, db: Firestore) {
     this.auth = auth;
@@ -391,6 +399,7 @@ export class FirestoreSessionService implements SessionService {
       }
 
       if (!firebaseUser) {
+        this.authGeneration++;
         this.state = { status: 'signedOut', user: null };
         this.notify();
         return;
@@ -399,33 +408,54 @@ export class FirestoreSessionService implements SessionService {
       this.state = { status: 'loading', user: null };
       this.notify();
 
-      const uRef = doc(this.db, 'users', firebaseUser.uid);
-      this.unsubscribeUserDoc = onSnapshot(
-        uRef,
-        (uSnap) => {
-          if (uSnap.exists()) {
-            const data = uSnap.data() as UserRecord;
+      // Task 10: the platform owner is recognised by its auth claim only and
+      // has no /users document. Ignore results from an earlier sign-in.
+      const generation = ++this.authGeneration;
+      hasPlatformOwnerClaim(firebaseUser)
+        .catch(() => false)
+        .then((isPlatformOwner) => {
+          if (generation !== this.authGeneration) return;
+          if (isPlatformOwner) {
             this.state = {
               status: 'signedIn',
-              user: { ...data, uid: uSnap.id },
+              user: null,
+              platformOwner: { uid: firebaseUser.uid, email: firebaseUser.email ?? undefined },
             };
-          } else {
-            // Signed in but no /users document -> distinct notSetUp state
-            this.state = { status: 'notSetUp', user: null };
+            this.notify();
+            return;
           }
-          this.notify();
-        },
-        (err: any) => {
-          // Failed read (e.g., permission-denied or error) -> error state
-          this.state = {
-            status: 'error',
-            user: null,
-            errorMessage: err?.message || String(err),
-          };
-          this.notify();
-        }
-      );
+          this.watchUserDoc(firebaseUser.uid);
+        });
     });
+  }
+
+  private watchUserDoc(uid: string) {
+    const uRef = doc(this.db, 'users', uid);
+    this.unsubscribeUserDoc = onSnapshot(
+      uRef,
+      (uSnap) => {
+        if (uSnap.exists()) {
+          const data = uSnap.data() as UserRecord;
+          this.state = {
+            status: 'signedIn',
+            user: { ...data, uid: uSnap.id },
+          };
+        } else {
+          // Signed in but no /users document -> distinct notSetUp state
+          this.state = { status: 'notSetUp', user: null };
+        }
+        this.notify();
+      },
+      (err: any) => {
+        // Failed read (e.g., permission-denied or error) -> error state
+        this.state = {
+          status: 'error',
+          user: null,
+          errorMessage: err?.message || String(err),
+        };
+        this.notify();
+      }
+    );
   }
 
   getState(): SessionState {

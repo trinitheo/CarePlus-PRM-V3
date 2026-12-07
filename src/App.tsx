@@ -42,6 +42,8 @@ const MainApp: React.FC<{ view?: 'directory' }> = ({ view }) => {
   const currentUser = sessionState.user;
   const isCareTeamMember = currentUser?.role === 'clinician' || currentUser?.role === 'nurse';
   const isStaff = isCareTeamMember || currentUser?.role === 'admin';
+  // Task 10: set only from the server-set platformOwner auth claim; not a role.
+  const platformOwner = sessionState.status === 'signedIn' ? sessionState.platformOwner ?? null : null;
 
   const handleSignOut = async () => {
     if (sessionService.signOut) {
@@ -65,7 +67,7 @@ const MainApp: React.FC<{ view?: 'directory' }> = ({ view }) => {
           </div>
 
           <div className="flex items-center gap-4">
-            {sessionState.status === 'signedIn' && isStaff && (
+            {sessionState.status === 'signedIn' && (isStaff || platformOwner) && (
               <Link
                 to="/directory"
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border ${tokens.surfaces.card} ${tokens.borders.default} ${tokens.surfaces.hover} ${tokens.text.body}`}
@@ -83,6 +85,17 @@ const MainApp: React.FC<{ view?: 'directory' }> = ({ view }) => {
                 <Shield className="w-3.5 h-3.5 text-primary-base" />
                 Rules Matrix
               </Link>
+            )}
+
+            {platformOwner && (
+              <div className="flex items-center gap-3 pl-2 border-l border-border-default">
+                {platformOwner.email && (
+                  <div className="text-[10px] text-text-muted hidden sm:block">{platformOwner.email}</div>
+                )}
+                <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${tokens.primary.subtle}`}>
+                  Platform Owner
+                </span>
+              </div>
             )}
 
             {currentUser && (
@@ -116,7 +129,11 @@ const MainApp: React.FC<{ view?: 'directory' }> = ({ view }) => {
         {/* Dev switcher available only when in DEV mode */}
         {import.meta.env.DEV && DevUserSwitcher && (
           <Suspense fallback={null}>
-            <DevUserSwitcher currentUser={currentUser} onSelectUser={handleSwitchUser} />
+            <DevUserSwitcher
+              currentUser={currentUser}
+              platformOwnerActive={Boolean(platformOwner)}
+              onSelectUser={handleSwitchUser}
+            />
           </Suspense>
         )}
 
@@ -143,9 +160,11 @@ const MainApp: React.FC<{ view?: 'directory' }> = ({ view }) => {
               </button>
             )}
           </div>
+        ) : platformOwner ? (
+          <DirectoryScreen viewer={{ kind: 'platformOwner' }} />
         ) : sessionState.status === 'signedIn' && currentUser ? (
           view === 'directory' && isStaff ? (
-            <DirectoryScreen currentUser={currentUser} />
+            <DirectoryScreen viewer={{ kind: 'staff', user: currentUser }} />
           ) : orgId && patientId ? (
             <PatientChartScreen currentUser={currentUser} />
           ) : isCareTeamMember ? (

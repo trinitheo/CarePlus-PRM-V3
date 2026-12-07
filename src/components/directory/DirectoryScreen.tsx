@@ -6,11 +6,14 @@ import { dataService } from '../../services';
 import { sortStaff, type StaffProfileUpdate } from '../../services/staffProfile';
 import { tokens } from '../../theme/tokens';
 import { ClinicianCard } from './ClinicianCard';
-import { DirectoryFilters, type DirectoryFilterValue, type PatientOption } from './DirectoryFilters';
+import { DirectoryFilters, type ClinicOption, type DirectoryFilterValue, type PatientOption } from './DirectoryFilters';
 import { EditStaffProfileDialog } from './EditStaffProfileDialog';
 
+/** Staff see their own organisation; the platform owner (Task 10) picks a clinic and sees it read-only. */
+export type DirectoryViewer = { kind: 'staff'; user: UserRecord } | { kind: 'platformOwner' };
+
 interface DirectoryScreenProps {
-  currentUser: UserRecord;
+  viewer: DirectoryViewer;
 }
 
 const INITIAL_FILTERS: DirectoryFilterValue = { search: '', patientId: '', role: 'all', sort: 'name' };
@@ -19,9 +22,13 @@ function errorText(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
 }
 
-export const DirectoryScreen: React.FC<DirectoryScreenProps> = ({ currentUser }) => {
-  const orgId = currentUser.orgId;
-  const isAdmin = currentUser.role === 'admin';
+export const DirectoryScreen: React.FC<DirectoryScreenProps> = ({ viewer }) => {
+  const currentUser = viewer.kind === 'staff' ? viewer.user : null;
+  const isOwner = viewer.kind === 'platformOwner';
+  const isAdmin = currentUser?.role === 'admin';
+  const [clinics, setClinics] = useState<ClinicOption[]>([]);
+  const [clinicId, setClinicId] = useState('');
+  const orgId = isOwner ? clinicId : currentUser?.orgId;
   const [staff, setStaff] = useState<UserRecord[]>([]);
   const [patients, setPatients] = useState<PatientOption[]>([]);
   const [filters, setFilters] = useState<DirectoryFilterValue>(INITIAL_FILTERS);
@@ -35,13 +42,16 @@ export const DirectoryScreen: React.FC<DirectoryScreenProps> = ({ currentUser })
     setLoading(true);
     setError(null);
     try {
+      // The platform owner never loads patients: care teams are patient data.
       const [staffList, patientOptions] = await Promise.all([
         dataService.listOrgStaff(orgId),
-        isAdmin
-          ? dataService.listOrgPatients(orgId)
-          : dataService
-              .getStaffPatients(orgId, currentUser.uid)
-              .then((rows) => rows.flatMap((r) => (r.status === 'fulfilled' ? [r.value.patient] : []))),
+        !currentUser
+          ? Promise.resolve([])
+          : isAdmin
+            ? dataService.listOrgPatients(orgId)
+            : dataService
+                .getStaffPatients(orgId, currentUser.uid)
+                .then((rows) => rows.flatMap((r) => (r.status === 'fulfilled' ? [r.value.patient] : []))),
       ]);
       setStaff(staffList);
       setPatients(
@@ -57,8 +67,28 @@ export const DirectoryScreen: React.FC<DirectoryScreenProps> = ({ currentUser })
   };
 
   useEffect(() => {
+    if (!isOwner) return;
+    dataService
+      .listOrganizations()
+      .then((orgs) => {
+        setClinics(orgs);
+        setClinicId((current) => current || orgs[0]?.id || '');
+        if (orgs.length === 0) setLoading(false);
+      })
+      .catch((err) => {
+        setError(errorText(err, 'Could not load the clinics.'));
+        setLoading(false);
+      });
+  }, [isOwner]);
+
+  useEffect(() => {
     load();
-  }, [currentUser.uid]);
+  }, [currentUser?.uid, orgId]);
+
+  const changeClinic = (id: string) => {
+    setClinicId(id);
+    setFilters((f) => ({ ...f, patientId: '' }));
+  };
 
   useEffect(() => {
     if (!orgId || !filters.patientId) {
@@ -94,7 +124,7 @@ export const DirectoryScreen: React.FC<DirectoryScreenProps> = ({ currentUser })
     await load();
   };
 
-  if (!orgId) {
+  if (!isOwner && !orgId) {
     return (
       <div className={`max-w-xl mx-auto p-6 rounded-2xl border ${tokens.status.danger}`}>
         This account is not linked to an organisation.
@@ -125,12 +155,22 @@ export const DirectoryScreen: React.FC<DirectoryScreenProps> = ({ currentUser })
         </button>
       </div>
 
-      <DirectoryFilters
-        value={filters}
-        onChange={setFilters}
-        patients={patients}
-        patientHint={isAdmin ? 'Any patient in your organisation.' : 'Patients whose care team you are on.'}
-      />
+      {isOwner ? (
+        <DirectoryFilters
+          value={filters}
+          onChange={setFilters}
+          clinics={clinics}
+          clinicId={clinicId}
+          onClinicChange={changeClinic}
+        />
+      ) : (
+        <DirectoryFilters
+          value={filters}
+          onChange={setFilters}
+          patients={patients}
+          patientHint={isAdmin ? 'Any patient in your organisation.' : 'Patients whose care team you are on.'}
+        />
+      )}
 
       {error && (
         <div role="alert" className={`p-4 rounded-lg border flex items-center gap-3 ${tokens.status.danger}`}>

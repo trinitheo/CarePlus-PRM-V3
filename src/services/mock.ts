@@ -30,6 +30,10 @@ import {
 } from './patientMatching';
 import type { SessionService, SessionState } from './session';
 import { validateStaffProfileUpdate, type StaffProfileUpdate } from './staffProfile';
+import type { OrganizationSummary } from './platformOwner';
+
+/** Dev switcher id for the mock platform owner. Mirrors the platformOwner auth claim; there is no user document. */
+export const MOCK_PLATFORM_OWNER_UID = 'platform_owner';
 import { CANONICAL_SEED } from './seed';
 
 export class MockDataService implements DataService {
@@ -450,10 +454,19 @@ export class MockDataService implements DataService {
     if (update.seniority) next.seniority = update.seniority;
     this.users.set(staff.uid, next);
   }
+
+  // ---- Task 10: platform owner ----
+
+  async listOrganizations(): Promise<OrganizationSummary[]> {
+    return Array.from(this.orgNames.entries())
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
 }
 
 export class MockSessionService implements SessionService {
   private currentUser: UserRecord | null = null;
+  private platformOwner = false;
   private listeners: Set<(state: SessionState) => void> = new Set();
   private dataService: MockDataService;
 
@@ -465,6 +478,9 @@ export class MockSessionService implements SessionService {
   }
 
   getState(): SessionState {
+    if (this.platformOwner) {
+      return { status: 'signedIn', user: null, platformOwner: { uid: MOCK_PLATFORM_OWNER_UID } };
+    }
     return {
       status: this.currentUser ? 'signedIn' : 'signedOut',
       user: this.currentUser ? { ...this.currentUser } : null,
@@ -491,6 +507,12 @@ export class MockSessionService implements SessionService {
   }
 
   async signInAs(uid: string): Promise<void> {
+    this.platformOwner = uid === MOCK_PLATFORM_OWNER_UID;
+    if (this.platformOwner) {
+      this.currentUser = null;
+      this.notify();
+      return;
+    }
     if (!uid) {
       this.currentUser = null;
       this.notify();
@@ -510,6 +532,7 @@ export class MockSessionService implements SessionService {
   }
 
   async signOut(): Promise<void> {
+    this.platformOwner = false;
     this.currentUser = null;
     this.notify();
   }

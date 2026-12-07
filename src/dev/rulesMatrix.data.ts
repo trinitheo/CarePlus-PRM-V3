@@ -35,7 +35,7 @@ export const RULES_MATRIX_DATA: RuleMatrixRow[] = [
     patient: 'Allowed (Self)',
     admin: 'Allowed (Org)',
     notes:
-      'Task 9: self may change only displayName and phone. Only an admin of the same org sets role, specialty (fixed list; clinicians and nurses) and seniority (senior/junior/intern; clinicians only). Nobody sets their own specialty or seniority.',
+      'Task 10: the platform owner (auth claim) may only LIST clinicians and nurses of any org, read-only; no get, no writes, no patient or admin accounts. Task 9: self may change only displayName and phone. Only an admin of the same org sets role, specialty (fixed list; clinicians and nurses) and seniority (senior/junior/intern; clinicians only). Nobody sets their own specialty or seniority.',
   },
   {
     collection: '/organizations/{orgId}/patients',

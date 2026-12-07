@@ -10,6 +10,9 @@ import type {
 } from '../types';
 import type { PatientFileDecision, PatientIdentityInput, NewPatientInput } from './patientMatching';
 import type { StaffProfileUpdate } from './staffProfile';
+import type { OrganizationSummary } from './platformOwner';
+
+export type { OrganizationSummary } from './platformOwner';
 
 export type { StaffProfileUpdate } from './staffProfile';
 
@@ -53,4 +56,6 @@ export interface DataService {
   getActiveTeamMemberIds(orgId: string, patientId: string): Promise<string[]>;
   /** Task 9 (admin): set or clear a staff member's specialty and seniority. */
   updateStaffProfile(staff: Pick<UserRecord, 'uid' | 'role'>, update: StaffProfileUpdate): Promise<void>;
+  /** Task 10 (platform owner only): every organisation, for the directory's Clinic selector. */
+  listOrganizations(): Promise<OrganizationSummary[]>;
 }

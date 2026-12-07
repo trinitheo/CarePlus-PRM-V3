@@ -1,16 +1,20 @@
 import React from 'react';
-import { UserCheck } from 'lucide-react';
+import { ShieldCheck, UserCheck } from 'lucide-react';
 import type { UserRecord } from '../types';
 import { CANONICAL_SEED } from '../services/seed';
+import { MOCK_PLATFORM_OWNER_UID } from '../services/mock';
 import { tokens } from '../theme/tokens';
 
 interface DevUserSwitcherProps {
   currentUser: UserRecord | null;
+  /** Task 10: the mock platform owner (stands in for the platformOwner auth claim). */
+  platformOwnerActive?: boolean;
   onSelectUser: (uid: string) => void;
 }
 
 export const DevUserSwitcher: React.FC<DevUserSwitcherProps> = ({
   currentUser,
+  platformOwnerActive = false,
   onSelectUser,
 }) => {
   // Aggregate all seeded accounts: firstAdmins, staffUsers, patientUsers
@@ -35,6 +39,21 @@ export const DevUserSwitcher: React.FC<DevUserSwitcherProps> = ({
       </div>
 
       <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => onSelectUser(MOCK_PLATFORM_OWNER_UID)}
+          className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
+            platformOwnerActive
+              ? 'bg-primary-base text-text-inverted border-primary-hover shadow-xs ring-2 ring-primary-base/20'
+              : `${tokens.surfaces.card} ${tokens.borders.default} ${tokens.surfaces.hover} ${tokens.text.body}`
+          }`}
+        >
+          <ShieldCheck className="w-3.5 h-3.5" />
+          <span>Platform Owner</span>
+          <span className={`text-[10px] font-mono ${platformOwnerActive ? 'text-text-inverted/80' : 'text-text-muted'}`}>
+            (auth claim)
+          </span>
+        </button>
         {allUsers.map((user) => {
           const isSelected = currentUser?.uid === user.uid;
           return (

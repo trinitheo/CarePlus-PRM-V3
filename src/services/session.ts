@@ -2,9 +2,20 @@ import type { UserRecord } from '../types';
 
 export type SessionStatus = 'loading' | 'signedOut' | 'signedIn' | 'notSetUp' | 'error' | 'configError';
 
+/**
+ * Task 10: the platform owner is identified only by the server-set
+ * `platformOwner` auth claim. It is not a role and has no /users document.
+ */
+export interface PlatformOwnerSession {
+  uid: string;
+  email?: string;
+}
+
 export interface SessionState {
   status: SessionStatus;
   user: UserRecord | null;
+  /** Set (with status 'signedIn' and user null) when the auth claim platformOwner == true. */
+  platformOwner?: PlatformOwnerSession | null;
   errorMessage?: string;
 }
 

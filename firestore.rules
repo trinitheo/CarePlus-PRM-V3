@@ -418,11 +418,15 @@ service cloud.firestore {
 
       // list: staff may list users of their own organization only, using a query filtered on orgId.
       // Patient accounts are never listable.
-      allow list: if isAuthenticated() && !isPlatformOwner() &&
+      // Task 10: the platform owner (auth claim only) may list clinicians and
+      // nurses of any organization for the read-only directory. Never patient
+      // or admin accounts, never a single get, never any write.
+      allow list: if (isAuthenticated() && !isPlatformOwner() &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
         getUserData().role in ['clinician', 'nurse', 'admin'] &&
         getUserData().orgId is string &&
-        resource.data.orgId == getUserData().orgId;
+        resource.data.orgId == getUserData().orgId) ||
+        (isPlatformOwner() && resource.data.role in ['clinician', 'nurse']);
 
       // create:
       // 1. Platform owner creating an organization's first admin:
