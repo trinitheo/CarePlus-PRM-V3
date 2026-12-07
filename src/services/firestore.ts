@@ -334,11 +334,6 @@ export class FirestoreDataService implements DataService {
     return getMyCareTeams(this.db, patientUid);
   }
 
-  async getMyVitals(orgId: string, patientId: string, _patientUid: string): Promise<VitalRecord[]> {
-    // Security is the rules: only the linked patient (or the active team) can read.
-    return getPatientVitals(this.db, orgId, patientId);
-  }
-
   async getPatientChart(orgId: string, patientId: string, uid: string): Promise<PatientChartData> {
     return getPatientChart(this.db, orgId, patientId, uid);
   }

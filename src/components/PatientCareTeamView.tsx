@@ -3,7 +3,6 @@ import { Building2, Stethoscope, RefreshCw, UserCheck } from 'lucide-react';
 import type { PatientOrgCareTeam, UserRecord } from '../types';
 import { dataService } from '../services';
 import { tokens } from '../theme/tokens';
-import { YourHealthScoreCard } from './YourHealthScoreCard';
 
 interface PatientCareTeamViewProps {
   currentUser: UserRecord;
@@ -121,8 +120,7 @@ export const PatientCareTeamView: React.FC<PatientCareTeamViewProps> = ({ curren
               </div>
 
               {/* Members List */}
-              <div className="p-5 space-y-4">
-                <YourHealthScoreCard orgId={orgTeam.orgId} patientId={orgTeam.patientId} patientUid={currentUser.uid} />
+              <div className="p-5">
                 {orgTeam.members.length === 0 ? (
                   <p className={`text-sm italic ${tokens.text.muted}`}>
                     No active care team members currently assigned at this clinic.

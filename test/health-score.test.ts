@@ -15,7 +15,7 @@ const PROJECT_ID = 'careplus-v2-health-score-test';
 const VITALS = 'organizations/clinic_a/patients/patient_A/vitals';
 const HOUR = 60 * 60 * 1000;
 
-describe('Task 12: "Your Health Score" reads the patient\'s own vitals (service + rules, Firestore emulator)', () => {
+describe('Task 12: Health Score vitals access (service + rules, Firestore emulator)', () => {
   let testEnv: RulesTestEnvironment;
 
   before(async () => {
@@ -75,7 +75,7 @@ describe('Task 12: "Your Health Score" reads the patient\'s own vitals (service 
     testEnv.authenticatedContext(uid, claims).firestore() as any;
 
   describe('ALLOWED', () => {
-    it('the linked patient reads their own vitals; the Health Score is the last complete reading', async () => {
+    it('the linked patient can read their own vitals (rules); the Health Score is the last complete reading', async () => {
       const vitals = await assertSucceeds(getPatientVitals(as('alice'), 'clinic_a', 'patient_A'));
       assert.deepEqual(vitals.map((v) => v.id), ['v_home_bp', 'v_clinic']);
       const info = getChartNEWS2HeaderInfo(vitals);

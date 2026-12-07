@@ -226,17 +226,6 @@ export class MockDataService implements DataService {
     }
   }
 
-  async getMyVitals(orgId: string, patientId: string, patientUid: string): Promise<VitalRecord[]> {
-    const pItem = this.patients.get(patientId);
-    if (!pItem || pItem.orgId !== orgId || pItem.patient.linkedUserId !== patientUid) {
-      throw new Error('Permission denied: these are not your records.');
-    }
-    return this.vitals
-      .filter((v) => v.orgId === orgId && v.patientId === patientId)
-      .map((v) => ({ ...v.record }))
-      .sort((a, b) => Date.parse(b.recordedAt) - Date.parse(a.recordedAt));
-  }
-
   async getPatientChart(orgId: string, patientId: string, uid: string): Promise<PatientChartData> {
     const pItem = this.patients.get(patientId);
     if (!pItem || pItem.orgId !== orgId) {
