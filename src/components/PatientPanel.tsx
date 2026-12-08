@@ -5,6 +5,7 @@ import type { PatientLoadResult } from '../services/types';
 import type { UserRecord } from '../types';
 import { dataService } from '../services';
 import { tokens } from '../theme/tokens';
+import { MentionsInbox } from './messages/MentionsInbox';
 
 interface PatientPanelProps {
   currentUser: UserRecord;
@@ -41,6 +42,9 @@ export const PatientPanel: React.FC<PatientPanelProps> = ({ currentUser }) => {
 
   return (
     <div className="space-y-6">
+      {/* Task 14a: @mentions from patient conversations */}
+      <MentionsInbox uid={currentUser.uid} />
+
       {/* Header Bar */}
       <div className={`p-6 rounded-xl border ${tokens.surfaces.card} ${tokens.borders.default} shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4`}>
         <div>

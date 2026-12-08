@@ -107,6 +107,21 @@ export interface ClinicalPrescriptionSeedItem {
   correctsId?: string;
 }
 
+/** Task 14a: demo messages in a patient's care team conversation. */
+export interface MessageSeedItem {
+  id: string;
+  orgId: string;
+  patientId: string;
+  authorId: string;
+  authorName: string;
+  authorRole: 'patient' | 'clinician' | 'nurse';
+  authorSeniority?: 'senior' | 'junior' | 'intern';
+  body: string;
+  offsetMs: number;
+  /** uids @mentioned (each gets a notice). */
+  mentions?: string[];
+}
+
 export interface CanonicalSeedData {
   organizations: SeedEntry<OrganizationSeedData>[];
   firstAdmins: SeedEntry<StaffUserSeedData>[];
@@ -118,6 +133,7 @@ export interface CanonicalSeedData {
   vitals: VitalSeedItem[];
   notes: ClinicalNoteSeedItem[];
   prescriptions: ClinicalPrescriptionSeedItem[];
+  messages: MessageSeedItem[];
 }
 
 export const CANONICAL_SEED: CanonicalSeedData = {
@@ -687,6 +703,40 @@ export const CANONICAL_SEED: CanonicalSeedData = {
       status: 'active',
       correctsId: 'rx_alice_corr_orig',
       offsetMs: 2 * 24 * 3600 * 1000,
+    },
+  ],
+  messages: [
+    {
+      id: 'msg_alice_1',
+      orgId: 'clinic_a',
+      patientId: 'patient_A',
+      authorId: 'alice',
+      authorName: 'Alice Smith',
+      authorRole: 'patient',
+      body: 'Hi, my ankle has been swollen since yesterday evening. Should I be worried?',
+      offsetMs: 26 * 3600 * 1000,
+    },
+    {
+      id: 'msg_alice_2',
+      orgId: 'clinic_a',
+      patientId: 'patient_A',
+      authorId: 'dr_smith',
+      authorName: 'Dr. Sarah Smith',
+      authorRole: 'clinician',
+      authorSeniority: 'senior',
+      body: 'Thanks Alice. Keep it raised and note any pain or redness. @Nurse Amy Adams could you call Alice today to check in?',
+      offsetMs: 24 * 3600 * 1000,
+      mentions: ['nurse_amy'],
+    },
+    {
+      id: 'msg_alice_3',
+      orgId: 'clinic_a',
+      patientId: 'patient_A',
+      authorId: 'nurse_amy',
+      authorName: 'Nurse Amy Adams',
+      authorRole: 'nurse',
+      body: 'Spoke with Alice at 3pm. Swelling is improving; no redness. We will review at her next visit.',
+      offsetMs: 20 * 3600 * 1000,
     },
   ],
 };

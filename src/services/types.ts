@@ -7,8 +7,12 @@ import type {
   VitalRecord,
   PrescriptionRecord,
   IdType,
-  PatientInvite
+  PatientInvite,
+  CareMessage,
+  MentionNotice
 } from '../types';
+import type { PostMessageInput } from './messages';
+export type { PostMessageInput, MessageAuthor } from './messages';
 import type { PatientFileDecision, PatientIdentityInput, NewPatientInput } from './patientMatching';
 import type { StaffProfileUpdate } from './staffProfile';
 import type { OrganizationSummary } from './platformOwner';
@@ -43,6 +47,13 @@ export interface DataService {
   getUser(userId: string): Promise<UserRecord | null>;
   getMyCareTeams(patientUid: string): Promise<PatientOrgCareTeam[]>;
   getPatientChart(orgId: string, patientId: string, uid: string): Promise<PatientChartData>;
+  /** Task 14a: the patient–care team conversation, oldest first. */
+  listMessages(orgId: string, patientId: string): Promise<CareMessage[]>;
+  /** Task 14a: post a message; each @mentioned team member gets a notice. Returns the message id. */
+  postMessage(input: PostMessageInput): Promise<string>;
+  /** Task 14a: the signed-in person's mention notices, newest first. */
+  listMyMentions(uid: string): Promise<MentionNotice[]>;
+  markMentionRead(uid: string, noticeId: string): Promise<void>;
   /** Task 13 (admin): the invite on a patient file, if any. */
   getPatientInvite(orgId: string, patientId: string): Promise<PatientInvite | null>;
   /** Task 13 (admin): invite an email to link to an unlinked patient file. */

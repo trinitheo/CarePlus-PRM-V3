@@ -138,3 +138,28 @@ export interface PatientInvite {
   createdAt?: string;
   claimedAt?: string;
 }
+
+/** Task 14a: a message in the shared patient–care team conversation. */
+export interface CareMessage {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorRole: 'patient' | 'clinician' | 'nurse';
+  authorSeniority?: 'senior' | 'junior' | 'intern';
+  body: string;
+  createdAt: string;
+}
+
+/** Task 14a: a "you were mentioned" notice in a staff member's inbox. */
+export interface MentionNotice {
+  id: string;
+  orgId: string;
+  patientId: string;
+  messageId: string;
+  patientName: string;
+  authorId: string;
+  authorName: string;
+  body: string;
+  createdAt: string;
+  read: boolean;
+}

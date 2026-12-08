@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, AlertCircle, ShieldAlert, Activity, FileText, Pill, LayoutDashboard, Clock } from 'lucide-react';
+import { useParams, useSearchParams, Link } from 'react-router-dom';
+import { ArrowLeft, AlertCircle, ShieldAlert, Activity, FileText, Pill, LayoutDashboard, Clock, MessageSquare } from 'lucide-react';
 import type { PatientChartData } from '../../services/types';
 import type { UserRecord } from '../../types';
 import { dataService } from '../../services';
@@ -11,12 +11,13 @@ import { ChartOverviewTab } from './ChartOverviewTab';
 import { ChartNotesTab } from './ChartNotesTab';
 import { ChartVitalsTab } from './ChartVitalsTab';
 import { ChartMedsTab } from './ChartMedsTab';
+import { MessageThread } from '../messages/MessageThread';
 
 interface PatientChartScreenProps {
   currentUser: UserRecord;
 }
 
-type ChartTab = 'overview' | 'notes' | 'vitals' | 'meds';
+type ChartTab = 'overview' | 'notes' | 'vitals' | 'meds' | 'messages';
 
 function calculateAge(dobStr?: string): string {
   if (!dobStr) return '—';
@@ -34,7 +35,11 @@ export const PatientChartScreen: React.FC<PatientChartScreenProps> = ({ currentU
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [isDenied, setIsDenied] = useState<boolean>(false);
-  const [activeTab, setActiveTab] = useState<ChartTab>('overview');
+  // Task 14a: a mention notice links here with ?tab=messages&message=<id>
+  const [searchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useState<ChartTab>(
+    searchParams.get('tab') === 'messages' ? 'messages' : 'overview'
+  );
 
   const loadChart = async () => {
     if (!orgId || !patientId) return;
@@ -225,6 +230,7 @@ export const PatientChartScreen: React.FC<PatientChartScreenProps> = ({ currentU
             { id: 'notes', label: `Clinical Notes (${chart.finalNotes.length + chart.myDrafts.length})`, icon: FileText },
             { id: 'vitals', label: `Vitals (${chart.vitals.length})`, icon: Activity },
             { id: 'meds', label: `Prescriptions (${chart.prescriptions.length})`, icon: Pill },
+            { id: 'messages', label: 'Messages', icon: MessageSquare },
           ].map((tab) => {
             const Icon = tab.icon;
             const isSelected = activeTab === tab.id;
@@ -253,6 +259,15 @@ export const PatientChartScreen: React.FC<PatientChartScreenProps> = ({ currentU
         {activeTab === 'notes' && <ChartNotesTab chart={chart} />}
         {activeTab === 'vitals' && <ChartVitalsTab chart={chart} />}
         {activeTab === 'meds' && <ChartMedsTab chart={chart} />}
+        {activeTab === 'messages' && orgId && patientId && (
+          <MessageThread
+            orgId={orgId}
+            patientId={patientId}
+            viewer={{ uid: currentUser.uid, displayName: currentUser.displayName, role: currentUser.role, seniority: currentUser.seniority }}
+            team={chart.careTeam.map((m) => ({ userId: m.userId, displayName: m.displayName ?? m.userId, role: m.role }))}
+            focusMessageId={searchParams.get('message')}
+          />
+        )}
       </div>
     </div>
   );

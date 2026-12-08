@@ -55,6 +55,16 @@ service cloud.firestore {
         get(/databases/$(database)/documents/organizations/$(orgId)/care_teams/$(patientId + '_' + request.auth.uid)).data.status == 'active';
     }
 
+    // Task 14a: is this uid an active member of the patient's care team?
+    function isActiveMember(orgId, patientId, uid) {
+      return exists(/databases/$(database)/documents/organizations/$(orgId)/care_teams/$(patientId + '_' + uid)) &&
+        get(/databases/$(database)/documents/organizations/$(orgId)/care_teams/$(patientId + '_' + uid)).data.status == 'active';
+    }
+
+    function mentionedMessage(notice) {
+      return /databases/$(database)/documents/organizations/$(notice.orgId)/patients/$(notice.patientId)/messages/$(notice.messageId);
+    }
+
     function isActiveClinicianOnTeam(orgId, patientId) {
       return isOrgClinician(orgId) && isActiveCareTeamMember(orgId, patientId);
     }
@@ -315,6 +325,29 @@ service cloud.firestore {
           allow delete: if false;
         }
 
+        // Task 14a: one shared conversation between the patient and their
+        // active care team. Author fields come from the author's own account.
+        // Messages never change and are never deleted.
+        match /messages/{messageId} {
+          allow read: if !isPlatformOwner() &&
+            (isActiveCareTeamMember(orgId, patientId) || isLinkedPatient(orgId, patientId));
+
+          allow create: if !isPlatformOwner() &&
+            request.resource.data.keys().hasOnly(['authorId', 'authorName', 'authorRole', 'authorSeniority', 'body', 'createdAt']) &&
+            request.resource.data.authorId == request.auth.uid &&
+            request.resource.data.createdAt == request.time &&
+            request.resource.data.body is string &&
+            request.resource.data.body.trim().size() > 0 &&
+            request.resource.data.body.size() <= 2000 &&
+            request.resource.data.authorName == getUserData().displayName &&
+            request.resource.data.authorRole == getUserData().role &&
+            request.resource.data.get('authorSeniority', null) == getUserData().get('seniority', null) &&
+            ((getUserData().role == 'patient' && isLinkedPatient(orgId, patientId)) ||
+             isActiveCareTeamMember(orgId, patientId));
+
+          allow update, delete: if false;
+        }
+
         match /prescriptions/{prescriptionId} {
           allow read: if !isPlatformOwner() && (isActiveCareTeamMember(orgId, patientId) || isLinkedPatient(orgId, patientId));
           allow create: if !isPlatformOwner() &&
@@ -566,6 +599,36 @@ service cloud.firestore {
           hasValidStaffProfile(request.resource.data)));
 
       allow delete: if false;
+
+      // Task 14a: "you were mentioned" notices. Written only by the author of
+      // a new message, in the same batch as the message, to an active member
+      // of that patient's care team. Only the mentioned person reads them and
+      // may only mark them read.
+      match /mentions/{noticeId} {
+        allow read: if isAuthenticated() && !isPlatformOwner() && request.auth.uid == userId;
+
+        allow create: if !isPlatformOwner() &&
+          userId != request.auth.uid &&
+          request.resource.data.keys().hasOnly(['orgId', 'patientId', 'messageId', 'patientName', 'authorId', 'authorName', 'body', 'createdAt', 'read']) &&
+          noticeId == request.resource.data.orgId + '_' + request.resource.data.patientId + '_' + request.resource.data.messageId &&
+          request.resource.data.authorId == request.auth.uid &&
+          request.resource.data.read == false &&
+          request.resource.data.createdAt == request.time &&
+          isActiveMember(request.resource.data.orgId, request.resource.data.patientId, userId) &&
+          !exists(mentionedMessage(request.resource.data)) &&
+          existsAfter(mentionedMessage(request.resource.data)) &&
+          getAfter(mentionedMessage(request.resource.data)).data.authorId == request.auth.uid &&
+          getAfter(mentionedMessage(request.resource.data)).data.authorName == request.resource.data.authorName &&
+          getAfter(mentionedMessage(request.resource.data)).data.body == request.resource.data.body &&
+          request.resource.data.patientName ==
+            get(/databases/$(database)/documents/organizations/$(request.resource.data.orgId)/patients/$(request.resource.data.patientId)).data.firstName + ' ' +
+            get(/databases/$(database)/documents/organizations/$(request.resource.data.orgId)/patients/$(request.resource.data.patientId)).data.lastName;
+
+        allow update: if isAuthenticated() && request.auth.uid == userId &&
+          onlyChanges(['read']) && request.resource.data.read == true;
+
+        allow delete: if false;
+      }
     }
   }
 }

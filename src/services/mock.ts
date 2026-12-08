@@ -16,7 +16,8 @@ import type {
   PatientIdentityInput,
   NewPatientInput,
 } from './types';
-import type { IdType, PatientInvite } from '../types';
+import type { IdType, PatientInvite, CareMessage, MentionNotice } from '../types';
+import { MessageError, mentionNoticeId, validateMessage, type PostMessageInput } from './messages';
 import { PatientInviteError, normalizeInviteEmail, validateInviteEmail } from './patientInvites';
 import {
   classifyNameMatches,
@@ -52,6 +53,9 @@ export class MockDataService implements DataService {
   private mrnCounters = new Map<string, number>();
   // Task 13: invites keyed by `${orgId}/${patientId}`
   private invites = new Map<string, PatientInvite>();
+  // Task 14a: messages and per-user mention notices
+  private messages: { orgId: string; patientId: string; record: CareMessage }[] = [];
+  private mentions = new Map<string, MentionNotice[]>();
 
   constructor() {
     this.users = new Map();
@@ -75,6 +79,8 @@ export class MockDataService implements DataService {
     this.idRegistry.clear();
     this.mrnCounters.clear();
     this.invites.clear();
+    this.messages = [];
+    this.mentions.clear();
     for (const org of CANONICAL_SEED.organizations) {
       this.orgNames.set(org.id, org.data.name);
     }
@@ -183,6 +189,27 @@ export class MockDataService implements DataService {
       });
     }
 
+    // Task 14a: demo messages and the mention notices they produce
+    for (const m of CANONICAL_SEED.messages) {
+      const createdAt = new Date(now - m.offsetMs).toISOString();
+      this.messages.push({
+        orgId: m.orgId,
+        patientId: m.patientId,
+        record: {
+          id: m.id,
+          authorId: m.authorId,
+          authorName: m.authorName,
+          authorRole: m.authorRole,
+          ...(m.authorSeniority ? { authorSeniority: m.authorSeniority } : {}),
+          body: m.body,
+          createdAt,
+        },
+      });
+      for (const uid of m.mentions ?? []) {
+        this.addMention(uid, m.orgId, m.patientId, m.id, m.authorId, m.authorName, m.body, createdAt);
+      }
+    }
+
     // 8. Clinical Notes
     for (const n of CANONICAL_SEED.notes) {
       const creAt = new Date(now - n.offsetMs).toISOString();
@@ -236,6 +263,88 @@ export class MockDataService implements DataService {
       if (u.email?.toLowerCase() === email) return { ...u };
     }
     return null;
+  }
+
+  // Task 14a: messages (same outcomes as messages.ts; rules are proven in test/messages.test.ts)
+  private isActiveMember(orgId: string, patientId: string, uid: string): boolean {
+    return this.careTeams.some(
+      (ct) => ct.orgId === orgId && ct.record.patientId === patientId && ct.record.userId === uid && ct.record.status === 'active'
+    );
+  }
+
+  private canReachConversation(orgId: string, patientId: string, uid: string): boolean {
+    const pItem = this.patients.get(patientId);
+    if (!pItem || pItem.orgId !== orgId) return false;
+    return pItem.patient.linkedUserId === uid || this.isActiveMember(orgId, patientId, uid);
+  }
+
+  private addMention(
+    uid: string, orgId: string, patientId: string, messageId: string,
+    authorId: string, authorName: string, body: string, createdAt: string
+  ) {
+    const p = this.patients.get(patientId)?.patient;
+    const list = this.mentions.get(uid) ?? [];
+    list.push({
+      id: mentionNoticeId(orgId, patientId, messageId),
+      orgId, patientId, messageId,
+      patientName: p ? `${p.firstName} ${p.lastName}` : patientId,
+      authorId, authorName, body, createdAt, read: false,
+    });
+    this.mentions.set(uid, list);
+  }
+
+  async listMessages(orgId: string, patientId: string, uid?: string): Promise<CareMessage[]> {
+    if (uid && !this.canReachConversation(orgId, patientId, uid)) {
+      throw new MessageError("Permission denied: you are not on this patient's care team.");
+    }
+    return this.messages
+      .filter((m) => m.orgId === orgId && m.patientId === patientId)
+      .map((m) => ({ ...m.record }))
+      .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  }
+
+  async postMessage(input: PostMessageInput): Promise<string> {
+    const { body, mentions } = validateMessage(input);
+    const { orgId, patientId, author } = input;
+    if (!this.canReachConversation(orgId, patientId, author.uid)) {
+      throw new MessageError("Permission denied: you are not on this patient's care team.");
+    }
+    for (const uid of mentions) {
+      if (!this.isActiveMember(orgId, patientId, uid)) {
+        throw new MessageError('You can only mention people on the active care team.');
+      }
+    }
+    const id = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const createdAt = new Date().toISOString();
+    this.messages.push({
+      orgId,
+      patientId,
+      record: {
+        id,
+        authorId: author.uid,
+        authorName: author.displayName,
+        authorRole: author.role as CareMessage['authorRole'],
+        ...(author.seniority ? { authorSeniority: author.seniority } : {}),
+        body,
+        createdAt,
+      },
+    });
+    for (const uid of mentions) {
+      this.addMention(uid, orgId, patientId, id, author.uid, author.displayName, body, createdAt);
+    }
+    return id;
+  }
+
+  async listMyMentions(uid: string): Promise<MentionNotice[]> {
+    return (this.mentions.get(uid) ?? [])
+      .map((n) => ({ ...n }))
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  }
+
+  async markMentionRead(uid: string, noticeId: string): Promise<void> {
+    const n = (this.mentions.get(uid) ?? []).find((x) => x.id === noticeId);
+    if (!n) throw new MessageError('Notice not found.');
+    n.read = true;
   }
 
   // Task 13: patient portal invites (same outcomes as patientInvites.ts; rules are proven in test/patient-invites.test.ts)

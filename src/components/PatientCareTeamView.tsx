@@ -3,6 +3,7 @@ import { Building2, Stethoscope, RefreshCw, UserCheck } from 'lucide-react';
 import type { PatientOrgCareTeam, UserRecord } from '../types';
 import { dataService } from '../services';
 import { tokens } from '../theme/tokens';
+import { MessageThread } from './messages/MessageThread';
 
 interface PatientCareTeamViewProps {
   currentUser: UserRecord;
@@ -155,6 +156,17 @@ export const PatientCareTeamView: React.FC<PatientCareTeamViewProps> = ({ curren
                     ))}
                   </div>
                 )}
+              </div>
+
+              {/* Task 14a: shared conversation with this clinic's care team */}
+              <div className={`p-5 border-t ${tokens.borders.subtle} space-y-3`}>
+                <h3 className={`text-sm font-bold ${tokens.text.title}`}>Message your care team</h3>
+                <MessageThread
+                  orgId={orgTeam.orgId}
+                  patientId={orgTeam.patientId}
+                  viewer={{ uid: currentUser.uid, displayName: currentUser.displayName, role: currentUser.role }}
+                  team={orgTeam.members}
+                />
               </div>
             </div>
           ))}

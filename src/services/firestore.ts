@@ -27,7 +27,8 @@ import type {
   PatientIdentityInput,
   NewPatientInput,
 } from './types';
-import type { IdType, PatientInvite } from '../types';
+import type { IdType, PatientInvite, CareMessage, MentionNotice } from '../types';
+import { listMessages, listMyMentions, markMentionRead, postMessage, type PostMessageInput } from './messages';
 import {
   cancelPatientInvite,
   claimInvite,
@@ -339,6 +340,22 @@ export class FirestoreDataService implements DataService {
 
   async getMyCareTeams(patientUid: string): Promise<PatientOrgCareTeam[]> {
     return getMyCareTeams(this.db, patientUid);
+  }
+
+  async listMessages(orgId: string, patientId: string): Promise<CareMessage[]> {
+    return listMessages(this.db, orgId, patientId);
+  }
+
+  async postMessage(input: PostMessageInput): Promise<string> {
+    return postMessage(this.db, input);
+  }
+
+  async listMyMentions(uid: string): Promise<MentionNotice[]> {
+    return listMyMentions(this.db, uid);
+  }
+
+  async markMentionRead(uid: string, noticeId: string): Promise<void> {
+    return markMentionRead(this.db, uid, noticeId);
   }
 
   async getPatientInvite(orgId: string, patientId: string): Promise<PatientInvite | null> {
