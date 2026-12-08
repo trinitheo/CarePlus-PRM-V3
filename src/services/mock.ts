@@ -15,6 +15,7 @@ import type {
   PatientFileDecision,
   PatientIdentityInput,
   NewPatientInput,
+  AdminWorkQueue,
 } from './types';
 import type { IdType, PatientInvite, CareMessage, MentionNotice } from '../types';
 import { MessageError, mentionNoticeId, validateMessage, type PostMessageInput } from './messages';
@@ -38,6 +39,7 @@ import { CareTeamError, careTeamEntryId } from './careTeams';
 /** Dev switcher id for the mock platform owner. Mirrors the platformOwner auth claim; there is no user document. */
 export const MOCK_PLATFORM_OWNER_UID = 'platform_owner';
 import { CANONICAL_SEED } from './seed';
+import { buildAdminWorkQueue } from './firestore';
 
 export class MockDataService implements DataService {
   private users: Map<string, UserRecord>;
@@ -622,6 +624,15 @@ export class MockDataService implements DataService {
 
   async listOrgPatients(orgId: string): Promise<PatientRecord[]> {
     return this.orgPatients(orgId);
+  }
+
+  // Task 15: same builder as the Firestore service; access is proven in test/admin-today.test.ts
+  async getAdminWorkQueue(orgId: string): Promise<AdminWorkQueue> {
+    const invites = Array.from(this.invites.values()).filter((i) => i.orgId === orgId);
+    const active = new Set(
+      this.careTeams.filter((ct) => ct.orgId === orgId && ct.record.status === 'active').map((ct) => ct.record.patientId)
+    );
+    return buildAdminWorkQueue(this.orgPatients(orgId), invites, active);
   }
 
   async getActiveTeamMemberIds(orgId: string, patientId: string): Promise<string[]> {

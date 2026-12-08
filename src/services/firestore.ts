@@ -26,6 +26,8 @@ import type {
   PatientFileDecision,
   PatientIdentityInput,
   NewPatientInput,
+  AdminWorkQueue,
+  AdminQueueItem,
 } from './types';
 import type { IdType, PatientInvite, CareMessage, MentionNotice } from '../types';
 import { listMessages, listMyMentions, markMentionRead, postMessage, type PostMessageInput } from './messages';
@@ -431,6 +433,73 @@ export class FirestoreDataService implements DataService {
   async removeCareTeamMember(orgId: string, patientId: string, staffUid: string): Promise<void> {
     return removeCareTeamMember(this.db, orgId, patientId, staffUid);
   }
+
+  async getAdminWorkQueue(orgId: string): Promise<AdminWorkQueue> {
+    return getAdminWorkQueue(this.db, orgId);
+  }
+}
+
+// ---- Task 15: admin Today work queue ----
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+export const INVITE_OVERDUE_DAYS = 7;
+
+export interface WorkQueueInviteInput {
+  patientId: string;
+  status: string;
+  createdAt?: string;
+}
+
+/** Builds the queue from the admin's org data. Used by both the Firestore and mock services. */
+export function buildAdminWorkQueue(
+  patients: PatientRecord[],
+  invites: WorkQueueInviteInput[],
+  activeTeamPatientIds: Set<string>,
+  now: Date = new Date()
+): AdminWorkQueue {
+  const byOldest = (a: PatientRecord, b: PatientRecord) => (a.createdAt ?? '').localeCompare(b.createdAt ?? '');
+  const sorted = [...patients].sort(byOldest);
+  const item = (p: PatientRecord): AdminQueueItem => ({ patientId: p.id, patientName: `${p.firstName} ${p.lastName}` });
+  const pending = new Map(invites.filter((i) => i.status === 'pending').map((i) => [i.patientId, i]));
+
+  const invitesWaiting = sorted
+    .filter((p) => !p.linkedUserId && pending.has(p.id))
+    .map((p) => {
+      const created = pending.get(p.id)?.createdAt;
+      const daysWaiting = created ? Math.max(0, Math.floor((now.getTime() - Date.parse(created)) / DAY_MS)) : 0;
+      return { ...item(p), daysWaiting, overdue: daysWaiting > INVITE_OVERDUE_DAYS };
+    })
+    .sort((a, b) => b.daysWaiting - a.daysWaiting);
+
+  return {
+    invitesWaiting,
+    noCareTeam: sorted.filter((p) => !activeTeamPatientIds.has(p.id)).map(item),
+    notInvited: sorted.filter((p) => !p.linkedUserId && !pending.has(p.id)).map(item),
+  };
+}
+
+function isoOf(value: unknown): string | undefined {
+  if (value && typeof value === 'object' && typeof (value as any).toDate === 'function') {
+    return (value as any).toDate().toISOString();
+  }
+  return typeof value === 'string' ? value : undefined;
+}
+
+/** Admin only (rules deny everyone else): reads files, invites and active team entries of one organisation. */
+export async function getAdminWorkQueue(db: Firestore, orgId: string, now: Date = new Date()): Promise<AdminWorkQueue> {
+  const [patientSnap, inviteSnap, teamSnap] = await Promise.all([
+    getDocs(collection(db, 'organizations', orgId, 'patients')),
+    getDocs(collection(db, 'organizations', orgId, 'patient_invites')),
+    getDocs(query(collection(db, 'organizations', orgId, 'care_teams'), where('status', '==', 'active'))),
+  ]);
+  const patients = patientSnap.docs.map((d) => ({ ...(d.data() as PatientRecord), id: d.id }));
+  const invites = inviteSnap.docs.map((d) => ({
+    patientId: d.id,
+    status: d.data().status as string,
+    createdAt: isoOf(d.data().createdAt),
+  }));
+  const active = new Set(teamSnap.docs.map((d) => d.data().patientId as string));
+  return buildAdminWorkQueue(patients, invites, active, now);
 }
 
 import {

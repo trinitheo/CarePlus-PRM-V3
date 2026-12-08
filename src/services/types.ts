@@ -41,6 +41,24 @@ export interface PatientChartData {
   prescriptions: PrescriptionRecord[];
 }
 
+/** Task 15: one patient in an admin work-queue card (names only, never clinical data). */
+export interface AdminQueueItem {
+  patientId: string;
+  patientName: string;
+}
+
+export interface AdminQueueInvite extends AdminQueueItem {
+  daysWaiting: number;
+  overdue: boolean;
+}
+
+/** Task 15: what the admin's Today screen needs to show. Oldest work first. */
+export interface AdminWorkQueue {
+  invitesWaiting: AdminQueueInvite[];
+  noCareTeam: AdminQueueItem[];
+  notInvited: AdminQueueItem[];
+}
+
 export interface DataService {
   getStaffPatients(orgId: string, staffUid: string): Promise<PatientLoadResult[]>;
   getPatient(orgId: string, patientId: string): Promise<PatientRecord | null>;
@@ -86,4 +104,6 @@ export interface DataService {
   addCareTeamMember(orgId: string, patientId: string, staffUid: string): Promise<void>;
   /** Task 11 (admin): mark an active member removed. Nothing is deleted. */
   removeCareTeamMember(orgId: string, patientId: string, staffUid: string): Promise<void>;
+  /** Task 15 (admin): pending invites, files with no active team, files not yet invited. */
+  getAdminWorkQueue(orgId: string): Promise<AdminWorkQueue>;
 }

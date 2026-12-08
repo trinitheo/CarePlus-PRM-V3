@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertCircle, CheckCircle2, FilePlus2, RotateCcw, ShieldAlert, Users } from 'lucide-react';
+import { AlertCircle, CheckCircle2, FilePlus2, LayoutDashboard, RotateCcw, ShieldAlert, Users } from 'lucide-react';
 import type { IdType, PatientRecord, UserRecord } from '../../types';
 import { dataService, type PatientFileDecision } from '../../services';
 import { ID_TYPE_LABELS } from '../../services/patientMatching';
@@ -8,13 +8,14 @@ import { EMPTY_PATIENT_FORM, NewPatientFileForm, toNewPatientInput, type Patient
 import { PatientMatchResults } from './PatientMatchResults';
 import { CareTeamManager } from './CareTeamManager';
 import { InvitePatientPanel } from './InvitePatientPanel';
+import { AdminToday } from './AdminToday';
 
 interface AdminPortalProps {
   currentUser: UserRecord;
 }
 
 type Outcome = { kind: 'created' | 'reused'; patient: PatientRecord };
-type AdminTab = 'files' | 'teams';
+type AdminTab = 'today' | 'files' | 'teams';
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : 'Something went wrong. Try again.';
@@ -27,7 +28,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ currentUser }) => {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<AdminTab>('files');
+  const [tab, setTab] = useState<AdminTab>('today');
   const [teamPatientId, setTeamPatientId] = useState<string | null>(null);
 
   if (!orgId) {
@@ -86,13 +87,30 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ currentUser }) => {
     setTab('teams');
   };
 
+  // Task 15: from a Today card straight to the file's invite panel.
+  const openInvite = (patientId: string) =>
+    run(async () => {
+      const patient = await dataService.getPatient(orgId, patientId);
+      if (!patient) throw new Error('Patient file not found.');
+      setOutcome({ kind: 'reused', patient });
+      setTab('files');
+    });
+
+  const openNewFile = () => {
+    startOver();
+    setTab('files');
+  };
+
   const tabClass = (t: AdminTab) =>
     `min-h-[44px] px-4 rounded-lg text-sm font-semibold flex items-center gap-2 cursor-pointer ${
       tab === t ? tokens.primary.base : `${tokens.surfaces.hover} ${tokens.text.body}`
     }`;
 
   const tabs = (
-    <div role="tablist" aria-label="Admin" className={`p-1.5 rounded-xl border inline-flex gap-1 ${tokens.surfaces.card} ${tokens.borders.default}`}>
+    <div role="tablist" aria-label="Admin" className={`p-1.5 rounded-xl border inline-flex flex-wrap gap-1 ${tokens.surfaces.card} ${tokens.borders.default}`}>
+      <button type="button" role="tab" aria-selected={tab === 'today'} onClick={() => setTab('today')} className={tabClass('today')}>
+        <LayoutDashboard className="w-4 h-4" /> Today
+      </button>
       <button type="button" role="tab" aria-selected={tab === 'files'} onClick={() => setTab('files')} className={tabClass('files')}>
         <FilePlus2 className="w-4 h-4" /> New patient file
       </button>
@@ -101,6 +119,22 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ currentUser }) => {
       </button>
     </div>
   );
+
+  if (tab === 'today') {
+    return (
+      <div className="space-y-6">
+        {tabs}
+        <AdminToday
+          currentUser={currentUser}
+          orgId={orgId}
+          onNewFile={openNewFile}
+          onBuildTeam={() => openCareTeam('')}
+          onOpenTeam={openCareTeam}
+          onOpenInvite={openInvite}
+        />
+      </div>
+    );
+  }
 
   if (tab === 'teams') {
     return (
@@ -112,7 +146,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ currentUser }) => {
             Add or remove the clinicians and nurses caring for a patient. Only active members can open the chart.
           </p>
         </div>
-        <CareTeamManager key={teamPatientId ?? 'none'} orgId={orgId} initialPatientId={teamPatientId} />
+        <CareTeamManager key={teamPatientId ?? 'none'} orgId={orgId} initialPatientId={teamPatientId || null} />
       </div>
     );
   }
