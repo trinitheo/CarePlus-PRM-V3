@@ -10,6 +10,7 @@ import { CareTeamManager } from './CareTeamManager';
 import { InvitePatientPanel } from './InvitePatientPanel';
 import { AdminToday } from './AdminToday';
 import { StaffCoverPanel } from './StaffCoverPanel';
+import { ReassignPanel } from './ReassignPanel';
 
 interface AdminPortalProps {
   currentUser: UserRecord;
@@ -31,6 +32,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ currentUser }) => {
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<AdminTab>('today');
   const [teamPatientId, setTeamPatientId] = useState<string | null>(null);
+  const [coverVersion, setCoverVersion] = useState(0);
 
   if (!orgId) {
     return (
@@ -148,10 +150,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ currentUser }) => {
         <div>
           <h1 className={`text-xl font-bold ${tokens.text.title}`}>Staff cover</h1>
           <p className={`text-sm ${tokens.text.muted}`}>
-            When someone is away, another clinician or nurse covers their patients. Cover access ends by itself on the last day.
+            When someone is away, another clinician or nurse covers their patients. Cover access ends by itself on the last day. When someone leaves, move their patients permanently.
           </p>
         </div>
-        <StaffCoverPanel orgId={orgId} adminUid={currentUser.uid} />
+        <StaffCoverPanel key={coverVersion} orgId={orgId} adminUid={currentUser.uid} />
+        <ReassignPanel orgId={orgId} onMoved={() => setCoverVersion((v) => v + 1)} />
       </div>
     );
   }

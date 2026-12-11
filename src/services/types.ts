@@ -18,8 +18,8 @@ import type { StaffProfileUpdate } from './staffProfile';
 import type { OrganizationSummary } from './platformOwner';
 
 export type { OrganizationSummary } from './platformOwner';
-export type { CoverPreview, CoverPreviewPatient, StartCoverInput, CoverChange } from './careTeams';
-import type { CoverPreview, StartCoverInput, CoverChange } from './careTeams';
+export type { CoverPreview, CoverPreviewPatient, StartCoverInput, CoverChange, ReassignPreview } from './careTeams';
+import type { CoverPreview, StartCoverInput, CoverChange, ReassignPreview } from './careTeams';
 import type { StaffAbsence } from '../types';
 
 export type { StaffProfileUpdate } from './staffProfile';
@@ -117,4 +117,8 @@ export interface DataService {
   changeCoverEnd(orgId: string, absenceId: string, change: CoverChange): Promise<void>;
   /** Task 16a (admin): the organisation's absences. */
   listAbsences(orgId: string): Promise<StaffAbsence[]>;
+  /** Task 16b (admin): what moving every patient from one person to another would do. */
+  previewReassign(orgId: string, fromUid: string, toUid: string): Promise<ReassignPreview>;
+  /** Task 16b (admin): permanent move; ends cover around the old person. */
+  reassignPatients(orgId: string, fromUid: string, toUid: string): Promise<{ moved: number; coversEnded: number }>;
 }

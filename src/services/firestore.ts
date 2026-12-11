@@ -57,6 +57,9 @@ import {
   startCover,
   changeCoverEnd,
   listAbsences,
+  previewReassign,
+  reassignPatients,
+  type ReassignPreview,
   type CoverPreview,
   type StartCoverInput,
   type CoverChange,
@@ -466,6 +469,14 @@ export class FirestoreDataService implements DataService {
 
   async listAbsences(orgId: string): Promise<StaffAbsence[]> {
     return listAbsences(this.db, orgId);
+  }
+
+  async previewReassign(orgId: string, fromUid: string, toUid: string): Promise<ReassignPreview> {
+    return previewReassign(this.db, orgId, fromUid, toUid);
+  }
+
+  async reassignPatients(orgId: string, fromUid: string, toUid: string): Promise<{ moved: number; coversEnded: number }> {
+    return reassignPatients(this.db, orgId, fromUid, toUid);
   }
 }
 

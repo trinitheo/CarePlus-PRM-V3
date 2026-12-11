@@ -352,3 +352,101 @@ export async function changeCoverEnd(
     await batch.commit();
   }
 }
+
+// ---- Task 16b: permanent reassignment (admin only) ----
+
+export interface ReassignPreview {
+  /** Patients the new person joins (or whose cover becomes permanent). */
+  patients: CoverPreviewPatient[];
+  /** Patients the new person already cares for: the old person is only removed. */
+  alreadyOnTeam: CoverPreviewPatient[];
+  /** Current or upcoming cover where the old person is away or is covering. It ends. */
+  coversToEnd: StaffAbsence[];
+}
+
+function absenceStillRunning(a: StaffAbsence, now: Date): boolean {
+  return a.status === 'active' && Date.parse(a.endsAt) > now.getTime();
+}
+
+/** Admin: what moving every patient from one person to another would do. */
+export async function previewReassign(
+  db: Firestore,
+  orgId: string,
+  fromUid: string,
+  toUid: string,
+  now: Date = new Date()
+): Promise<ReassignPreview> {
+  if (!fromUid || !toUid) throw new CareTeamError('Choose who is handing over and who is taking over.');
+  if (fromUid === toUid) throw new CareTeamError('Choose two different people.');
+  // Absences are admin-only, so a non-admin stops here, before anything is written.
+  const absences = await listAbsences(db, orgId);
+  const [from, to] = await Promise.all([entriesFor(db, orgId, fromUid), entriesFor(db, orgId, toUid)]);
+  const toRegular = new Set(to.filter((e) => e.status === 'active' && !e.coverFor).map((e) => e.patientId));
+  const named = await Promise.all(
+    from
+      .filter((e) => e.status === 'active' && !e.coverFor)
+      .map(async (e) => {
+        const p = await getDoc(doc(db, 'organizations', orgId, 'patients', e.patientId));
+        const data = p.data() as PatientRecord | undefined;
+        return { patientId: e.patientId, patientName: data ? `${data.firstName} ${data.lastName}` : e.patientId };
+      })
+  );
+  named.sort((a, b) => a.patientName.localeCompare(b.patientName));
+  return {
+    patients: named.filter((p) => !toRegular.has(p.patientId)),
+    alreadyOnTeam: named.filter((p) => toRegular.has(p.patientId)),
+    coversToEnd: absences.filter(
+      (a) => absenceStillRunning(a, now) && (a.staffUid === fromUid || a.coverUid === fromUid)
+    ),
+  };
+}
+
+/**
+ * Admin: end any cover around the old person, then for each patient make the
+ * new person a regular member and remove the old one. Nothing is deleted.
+ */
+export async function reassignPatients(
+  db: Firestore,
+  orgId: string,
+  fromUid: string,
+  toUid: string,
+  now: Date = new Date()
+): Promise<{ moved: number; coversEnded: number }> {
+  const preview = await previewReassign(db, orgId, fromUid, toUid, now);
+  await loadStaff(db, orgId, fromUid);
+  const to = await loadStaff(db, orgId, toUid);
+  if (preview.patients.length + preview.alreadyOnTeam.length === 0) {
+    throw new CareTeamError('There are no patients to move.');
+  }
+
+  for (const a of preview.coversToEnd) {
+    const started = now.getTime() >= Date.parse(a.startsAt);
+    await changeCoverEnd(db, orgId, a.id, { kind: started ? 'end' : 'cancel' }, now);
+  }
+
+  // Read after ending cover: the new person's cover entries are now removed.
+  const toEntries = new Map((await entriesFor(db, orgId, toUid)).map((e) => [e.patientId, e]));
+  const all = [...preview.patients, ...preview.alreadyOnTeam];
+  for (let i = 0; i < all.length; i += COVER_CHUNK) {
+    const batch = writeBatch(db);
+    for (const { patientId } of all.slice(i, i + COVER_CHUNK)) {
+      const prior = toEntries.get(patientId);
+      if (!(prior && prior.status === 'active' && !prior.coverFor)) {
+        batch.set(doc(db, 'organizations', orgId, 'care_teams', careTeamEntryId(patientId, toUid)), {
+          patientId,
+          userId: toUid,
+          displayName: prior?.displayName ?? to.displayName,
+          role: prior?.role ?? to.role,
+          status: 'active',
+          createdAt: prior?.createdAt ?? now.toISOString(),
+        });
+      }
+      batch.update(doc(db, 'organizations', orgId, 'care_teams', careTeamEntryId(patientId, fromUid)), {
+        status: 'removed',
+        removedAt: now.toISOString(),
+      });
+    }
+    await batch.commit();
+  }
+  return { moved: all.length, coversEnded: preview.coversToEnd.length };
+}

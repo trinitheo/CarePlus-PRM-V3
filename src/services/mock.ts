@@ -41,6 +41,7 @@ import {
   validateCoverInput,
   type CoverChange,
   type CoverPreview,
+  type ReassignPreview,
   type StartCoverInput,
 } from './careTeams';
 
@@ -805,6 +806,57 @@ export class MockDataService implements DataService {
       .sort((x, y) => y.startsAt.localeCompare(x.startsAt));
   }
 
+
+  // ---- Task 16b: permanent reassignment (same outcomes as careTeams.ts; rules are proven in test/reassign.test.ts) ----
+
+  async previewReassign(orgId: string, fromUid: string, toUid: string): Promise<ReassignPreview> {
+    if (!fromUid || !toUid) throw new CareTeamError('Choose who is handing over and who is taking over.');
+    if (fromUid === toUid) throw new CareTeamError('Choose two different people.');
+    const now = Date.now();
+    const mine = (uid: string) => this.careTeams.filter((ct) => ct.orgId === orgId && ct.record.userId === uid).map((ct) => ct.record);
+    const toRegular = new Set(mine(toUid).filter((e) => e.status === 'active' && !e.coverFor).map((e) => e.patientId));
+    const named = mine(fromUid)
+      .filter((e) => e.status === 'active' && !e.coverFor)
+      .map((e) => {
+        const p = this.patients.get(e.patientId)?.patient;
+        return { patientId: e.patientId, patientName: p ? `${p.firstName} ${p.lastName}` : e.patientId };
+      })
+      .sort((a, b) => a.patientName.localeCompare(b.patientName));
+    return {
+      patients: named.filter((p) => !toRegular.has(p.patientId)),
+      alreadyOnTeam: named.filter((p) => toRegular.has(p.patientId)),
+      coversToEnd: (await this.listAbsences(orgId)).filter(
+        (a) => a.status === 'active' && Date.parse(a.endsAt) > now && (a.staffUid === fromUid || a.coverUid === fromUid)
+      ),
+    };
+  }
+
+  async reassignPatients(orgId: string, fromUid: string, toUid: string): Promise<{ moved: number; coversEnded: number }> {
+    const preview = await this.previewReassign(orgId, fromUid, toUid);
+    const to = this.users.get(toUid);
+    const from = this.users.get(fromUid);
+    const isStaff = (u?: UserRecord) => !!u && u.orgId === orgId && (u.role === 'clinician' || u.role === 'nurse');
+    if (!isStaff(to) || !isStaff(from)) throw new CareTeamError('Choose a clinician or nurse from this organisation.');
+    const all = [...preview.patients, ...preview.alreadyOnTeam];
+    if (all.length === 0) throw new CareTeamError('There are no patients to move.');
+    for (const a of preview.coversToEnd) {
+      await this.changeCoverEnd(orgId, a.id, { kind: Date.now() >= Date.parse(a.startsAt) ? 'end' : 'cancel' });
+    }
+    for (const { patientId } of all) {
+      const toEntry = this.careTeams.find((ct) => ct.orgId === orgId && ct.record.id === careTeamEntryId(patientId, toUid));
+      if (!(toEntry && toEntry.record.status === 'active' && !toEntry.record.coverFor)) {
+        const record: CareTeamMemberRecord = {
+          id: careTeamEntryId(patientId, toUid), patientId, userId: toUid, role: to!.role as 'clinician' | 'nurse',
+          displayName: to!.displayName, status: 'active', createdAt: toEntry?.record.createdAt ?? new Date().toISOString(),
+        };
+        if (toEntry) toEntry.record = record;
+        else this.careTeams.push({ orgId, record });
+      }
+      const fromEntry = this.careTeams.find((ct) => ct.orgId === orgId && ct.record.id === careTeamEntryId(patientId, fromUid));
+      if (fromEntry) fromEntry.record = { ...fromEntry.record, status: 'removed', removedAt: new Date().toISOString() };
+    }
+    return { moved: all.length, coversEnded: preview.coversToEnd.length };
+  }
 
   async listOrganizations(): Promise<OrganizationSummary[]> {
     return Array.from(this.orgNames.entries())
