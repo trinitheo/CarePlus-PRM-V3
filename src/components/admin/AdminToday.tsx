@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, ChevronRight, FilePlus2, Link2, Mail, Users } from 'lucide-react';
-import type { UserRecord } from '../../types';
+import { AlertCircle, CalendarClock, CheckCircle2, ChevronRight, FilePlus2, Link2, Mail, Users } from 'lucide-react';
+import type { StaffAbsence, UserRecord } from '../../types';
+import { absenceCounter, absencePhase } from './StaffCoverPanel';
 import { dataService } from '../../services';
 import type { AdminQueueItem, AdminQueueInvite, AdminWorkQueue } from '../../services/types';
 import { tokens } from '../../theme/tokens';
@@ -12,7 +13,10 @@ interface AdminTodayProps {
   onBuildTeam: () => void;
   onOpenTeam: (patientId: string) => void;
   onOpenInvite: (patientId: string) => void;
+  onOpenCover: () => void;
 }
+
+const ENDS_SOON_MS = 2 * 24 * 60 * 60 * 1000;
 
 const PREVIEW = 5;
 
@@ -73,8 +77,43 @@ const QueueCard: React.FC<CardProps> = ({ title, icon, items, onOpen }) => {
   );
 };
 
-export const AdminToday: React.FC<AdminTodayProps> = ({ currentUser, orgId, onNewFile, onBuildTeam, onOpenTeam, onOpenInvite }) => {
+/** Task 16a: who is away now or soon, and who covers them. */
+const StaffAwayCard: React.FC<{ absences: StaffAbsence[]; onOpen: () => void }> = ({ absences, onOpen }) => {
+  const now = Date.now();
+  return (
+    <section aria-label="Staff away" className={`p-5 rounded-2xl border space-y-3 ${tokens.surfaces.card} ${tokens.borders.default}`}>
+      <h3 className={`text-sm font-semibold flex items-center gap-2 ${tokens.text.title}`}>
+        <CalendarClock className="w-4 h-4" /> Staff away
+      </h3>
+      <ul className="space-y-1">
+        {absences.map((a) => {
+          const endsSoon = absencePhase(a) === 'current' && Date.parse(a.endsAt) - now < ENDS_SOON_MS;
+          return (
+            <li key={a.id}>
+              <button type="button" onClick={onOpen}
+                className={`w-full min-h-[44px] px-2 rounded-lg flex items-center justify-between gap-2 text-left text-sm cursor-pointer ${tokens.surfaces.hover}`}>
+                <span>
+                  <span className={`font-medium ${tokens.text.body}`}>{a.staffName}</span>
+                  <span className={tokens.text.muted}>: covered by {a.coverName} until{' '}
+                    {new Date(a.endsAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span>
+                  <span className={`block text-xs ${tokens.text.muted}`}>
+                    {absenceCounter(a)}
+                    {endsSoon && <span className={`ml-2 px-1.5 py-0.5 rounded border font-semibold ${tokens.status.danger}`}>Ends soon</span>}
+                  </span>
+                </span>
+                <ChevronRight className={`w-4 h-4 shrink-0 ${tokens.text.muted}`} />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+};
+
+export const AdminToday: React.FC<AdminTodayProps> = ({ currentUser, orgId, onNewFile, onBuildTeam, onOpenTeam, onOpenInvite, onOpenCover }) => {
   const [queue, setQueue] = useState<AdminWorkQueue | null>(null);
+  const [away, setAway] = useState<StaffAbsence[]>([]);
   const [error, setError] = useState<string | null>(null);
   const now = new Date();
 
@@ -84,6 +123,10 @@ export const AdminToday: React.FC<AdminTodayProps> = ({ currentUser, orgId, onNe
       .getAdminWorkQueue(orgId)
       .then((q) => live && setQueue(q))
       .catch((err) => live && setError(err instanceof Error ? err.message : 'Could not load your work queue.'));
+    dataService
+      .listAbsences(orgId)
+      .then((list) => live && setAway(list.filter((a) => absencePhase(a) !== 'finished')))
+      .catch(() => undefined);
     return () => {
       live = false;
     };
@@ -152,6 +195,8 @@ export const AdminToday: React.FC<AdminTodayProps> = ({ currentUser, orgId, onNe
           )}
         </div>
       )}
+
+      {away.length > 0 && <StaffAwayCard absences={away} onOpen={onOpenCover} />}
     </div>
   );
 };

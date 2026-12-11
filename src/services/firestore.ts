@@ -29,7 +29,7 @@ import type {
   AdminWorkQueue,
   AdminQueueItem,
 } from './types';
-import type { IdType, PatientInvite, CareMessage, MentionNotice } from '../types';
+import type { IdType, PatientInvite, CareMessage, MentionNotice, StaffAbsence } from '../types';
 import { listMessages, listMyMentions, markMentionRead, postMessage, type PostMessageInput } from './messages';
 import {
   cancelPatientInvite,
@@ -47,7 +47,20 @@ import {
   type StaffProfileUpdate,
 } from './directory';
 import type { SessionService, SessionState } from './session';
-import { getCareTeam, addCareTeamMember, removeCareTeamMember } from './careTeams';
+import {
+  getCareTeam,
+  addCareTeamMember,
+  removeCareTeamMember,
+  toMemberRecord,
+  isEntryLive,
+  previewCover,
+  startCover,
+  changeCoverEnd,
+  listAbsences,
+  type CoverPreview,
+  type StartCoverInput,
+  type CoverChange,
+} from './careTeams';
 import { hasPlatformOwnerClaim, listOrganizations, type OrganizationSummary } from './platformOwner';
 
 /**
@@ -68,7 +81,8 @@ export async function getStaffPatients(
   );
 
   const snapshot = await getDocs(q);
-  const careTeamDocs = snapshot.docs.map((d) => {
+  // Task 16a: cover outside its window gives no access, so it is not listed.
+  const careTeamDocs = snapshot.docs.filter((d) => isEntryLive(toMemberRecord(d.id, d.data()))).map((d) => {
     const data = d.data() as CareTeamMemberRecord;
     return {
       id: d.id,
@@ -154,14 +168,15 @@ export async function getMyCareTeams(
     );
     const ctSnaps = await getDocs(ctQuery);
 
-    const members = ctSnaps.docs.map((ctDoc) => {
-      const data = ctDoc.data();
-      return {
-        userId: data.userId as string,
-        displayName: data.displayName as string,
-        role: data.role as 'clinician' | 'nurse',
-      };
-    });
+    const members = ctSnaps.docs
+      .map((ctDoc) => toMemberRecord(ctDoc.id, ctDoc.data()))
+      .filter((m) => isEntryLive(m))
+      .map((m) => ({
+        userId: m.userId,
+        displayName: m.displayName ?? '',
+        role: m.role,
+        ...(m.coverFor ? { coverForName: m.coverForName, endsAt: m.endsAt } : {}),
+      }));
 
     orgCareTeams.push({
       orgId,
@@ -228,10 +243,9 @@ export async function getPatientChart(
     where('status', '==', 'active')
   );
   const ctSnap = await getDocs(ctQuery);
-  const careTeam: CareTeamMemberRecord[] = ctSnap.docs.map((d) => ({
-    id: d.id,
-    ...(d.data() as CareTeamMemberRecord),
-  }));
+  const careTeam: CareTeamMemberRecord[] = ctSnap.docs
+    .map((d) => toMemberRecord(d.id, d.data()))
+    .filter((m) => isEntryLive(m));
 
   // 3. Vitals subcollection (sorted newest first by recordedAt)
   const vitals = await getPatientVitals(db, orgId, patientId);
@@ -437,6 +451,22 @@ export class FirestoreDataService implements DataService {
   async getAdminWorkQueue(orgId: string): Promise<AdminWorkQueue> {
     return getAdminWorkQueue(this.db, orgId);
   }
+
+  async previewCover(orgId: string, staffUid: string, coverUid: string): Promise<CoverPreview> {
+    return previewCover(this.db, orgId, staffUid, coverUid);
+  }
+
+  async startCover(orgId: string, adminUid: string, input: StartCoverInput): Promise<{ absenceId: string; covered: number }> {
+    return startCover(this.db, orgId, adminUid, input);
+  }
+
+  async changeCoverEnd(orgId: string, absenceId: string, change: CoverChange): Promise<void> {
+    return changeCoverEnd(this.db, orgId, absenceId, change);
+  }
+
+  async listAbsences(orgId: string): Promise<StaffAbsence[]> {
+    return listAbsences(this.db, orgId);
+  }
 }
 
 // ---- Task 15: admin Today work queue ----
@@ -498,7 +528,9 @@ export async function getAdminWorkQueue(db: Firestore, orgId: string, now: Date 
     status: d.data().status as string,
     createdAt: isoOf(d.data().createdAt),
   }));
-  const active = new Set(teamSnap.docs.map((d) => d.data().patientId as string));
+  const active = new Set(
+    teamSnap.docs.filter((d) => isEntryLive(toMemberRecord(d.id, d.data()))).map((d) => d.data().patientId as string)
+  );
   return buildAdminWorkQueue(patients, invites, active, now);
 }
 

@@ -9,6 +9,7 @@
 import { collection, deleteField, doc, getDocs, query, updateDoc, where } from 'firebase/firestore';
 import type { PatientRecord, UserRecord } from '../types';
 import { validateStaffProfileUpdate, type StaffProfileUpdate } from './staffProfile';
+import { isEntryLive, toMemberRecord } from './careTeams';
 
 export type { StaffProfileUpdate } from './staffProfile';
 
@@ -34,7 +35,7 @@ export async function getActiveTeamMemberIds(db: any, orgId: string, patientId: 
       where('status', '==', 'active')
     )
   );
-  return snap.docs.map((d) => d.data().userId as string);
+  return snap.docs.filter((d) => isEntryLive(toMemberRecord(d.id, d.data()))).map((d) => d.data().userId as string);
 }
 
 export async function updateStaffProfile(

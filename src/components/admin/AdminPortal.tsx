@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertCircle, CheckCircle2, FilePlus2, LayoutDashboard, RotateCcw, ShieldAlert, Users } from 'lucide-react';
+import { AlertCircle, CheckCircle2, FilePlus2, LayoutDashboard, RotateCcw, ShieldAlert, UserRoundCheck, Users } from 'lucide-react';
 import type { IdType, PatientRecord, UserRecord } from '../../types';
 import { dataService, type PatientFileDecision } from '../../services';
 import { ID_TYPE_LABELS } from '../../services/patientMatching';
@@ -9,13 +9,14 @@ import { PatientMatchResults } from './PatientMatchResults';
 import { CareTeamManager } from './CareTeamManager';
 import { InvitePatientPanel } from './InvitePatientPanel';
 import { AdminToday } from './AdminToday';
+import { StaffCoverPanel } from './StaffCoverPanel';
 
 interface AdminPortalProps {
   currentUser: UserRecord;
 }
 
 type Outcome = { kind: 'created' | 'reused'; patient: PatientRecord };
-type AdminTab = 'today' | 'files' | 'teams';
+type AdminTab = 'today' | 'files' | 'teams' | 'cover';
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : 'Something went wrong. Try again.';
@@ -117,6 +118,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ currentUser }) => {
       <button type="button" role="tab" aria-selected={tab === 'teams'} onClick={() => setTab('teams')} className={tabClass('teams')}>
         <Users className="w-4 h-4" /> Care teams
       </button>
+      <button type="button" role="tab" aria-selected={tab === 'cover'} onClick={() => setTab('cover')} className={tabClass('cover')}>
+        <UserRoundCheck className="w-4 h-4" /> Staff cover
+      </button>
     </div>
   );
 
@@ -131,7 +135,23 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ currentUser }) => {
           onBuildTeam={() => openCareTeam('')}
           onOpenTeam={openCareTeam}
           onOpenInvite={openInvite}
+          onOpenCover={() => setTab('cover')}
         />
+      </div>
+    );
+  }
+
+  if (tab === 'cover') {
+    return (
+      <div className="max-w-3xl space-y-6">
+        {tabs}
+        <div>
+          <h1 className={`text-xl font-bold ${tokens.text.title}`}>Staff cover</h1>
+          <p className={`text-sm ${tokens.text.muted}`}>
+            When someone is away, another clinician or nurse covers their patients. Cover access ends by itself on the last day.
+          </p>
+        </div>
+        <StaffCoverPanel orgId={orgId} adminUid={currentUser.uid} />
       </div>
     );
   }

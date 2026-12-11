@@ -17,7 +17,7 @@ import type {
   NewPatientInput,
   AdminWorkQueue,
 } from './types';
-import type { IdType, PatientInvite, CareMessage, MentionNotice } from '../types';
+import type { IdType, PatientInvite, CareMessage, MentionNotice, StaffAbsence } from '../types';
 import { MessageError, mentionNoticeId, validateMessage, type PostMessageInput } from './messages';
 import { PatientInviteError, normalizeInviteEmail, validateInviteEmail } from './patientInvites';
 import {
@@ -34,7 +34,15 @@ import {
 import type { SessionService, SessionState } from './session';
 import { validateStaffProfileUpdate, type StaffProfileUpdate } from './staffProfile';
 import type { OrganizationSummary } from './platformOwner';
-import { CareTeamError, careTeamEntryId } from './careTeams';
+import {
+  CareTeamError,
+  careTeamEntryId,
+  isEntryLive,
+  validateCoverInput,
+  type CoverChange,
+  type CoverPreview,
+  type StartCoverInput,
+} from './careTeams';
 
 /** Dev switcher id for the mock platform owner. Mirrors the platformOwner auth claim; there is no user document. */
 export const MOCK_PLATFORM_OWNER_UID = 'platform_owner';
@@ -45,6 +53,7 @@ export class MockDataService implements DataService {
   private users: Map<string, UserRecord>;
   private patients: Map<string, { orgId: string; patient: PatientRecord }>;
   private careTeams: { orgId: string; record: CareTeamMemberRecord }[];
+  private absences: { orgId: string; absence: StaffAbsence }[] = [];
   private vitals: { orgId: string; patientId: string; record: VitalRecord }[];
   private notes: { orgId: string; patientId: string; record: ClinicalNote }[];
   private prescriptions: { orgId: string; patientId: string; record: PrescriptionRecord }[];
@@ -81,6 +90,7 @@ export class MockDataService implements DataService {
     this.idRegistry.clear();
     this.mrnCounters.clear();
     this.invites.clear();
+    this.absences = [];
     this.messages = [];
     this.mentions.clear();
     for (const org of CANONICAL_SEED.organizations) {
@@ -270,7 +280,7 @@ export class MockDataService implements DataService {
   // Task 14a: messages (same outcomes as messages.ts; rules are proven in test/messages.test.ts)
   private isActiveMember(orgId: string, patientId: string, uid: string): boolean {
     return this.careTeams.some(
-      (ct) => ct.orgId === orgId && ct.record.patientId === patientId && ct.record.userId === uid && ct.record.status === 'active'
+      (ct) => ct.orgId === orgId && ct.record.patientId === patientId && ct.record.userId === uid && isEntryLive(ct.record)
     );
   }
 
@@ -424,7 +434,7 @@ export class MockDataService implements DataService {
         ct.orgId === orgId &&
         ct.record.patientId === patientId &&
         ct.record.userId === uid &&
-        ct.record.status === 'active'
+        isEntryLive(ct.record)
     );
     const isLinkedPatient = pItem.patient.linkedUserId === uid;
 
@@ -433,7 +443,7 @@ export class MockDataService implements DataService {
     }
 
     const careTeam = this.careTeams
-      .filter((ct) => ct.orgId === orgId && ct.record.patientId === patientId && ct.record.status === 'active')
+      .filter((ct) => ct.orgId === orgId && ct.record.patientId === patientId && isEntryLive(ct.record))
       .map((ct) => ({ ...ct.record }));
 
     const vitals = this.vitals
@@ -469,7 +479,7 @@ export class MockDataService implements DataService {
   async getStaffPatients(orgId: string, staffUid: string): Promise<PatientLoadResult[]> {
     // Only active assignments for staffUid in orgId
     const activeMemberships = this.careTeams.filter(
-      (ct) => ct.orgId === orgId && ct.record.userId === staffUid && ct.record.status === 'active'
+      (ct) => ct.orgId === orgId && ct.record.userId === staffUid && isEntryLive(ct.record)
     );
 
     const results = await Promise.allSettled(
@@ -524,7 +534,7 @@ export class MockDataService implements DataService {
         (ct) =>
           ct.orgId === item.orgId &&
           ct.record.patientId === item.patient.id &&
-          ct.record.status === 'active'
+          isEntryLive(ct.record)
       );
 
       const members = activeMembers.map((ct) => {
@@ -533,6 +543,7 @@ export class MockDataService implements DataService {
           userId: ct.record.userId,
           displayName: user?.displayName || ct.record.userId,
           role: ct.record.role,
+          ...(ct.record.coverFor ? { coverForName: ct.record.coverForName, endsAt: ct.record.endsAt } : {}),
         };
       });
 
@@ -630,14 +641,14 @@ export class MockDataService implements DataService {
   async getAdminWorkQueue(orgId: string): Promise<AdminWorkQueue> {
     const invites = Array.from(this.invites.values()).filter((i) => i.orgId === orgId);
     const active = new Set(
-      this.careTeams.filter((ct) => ct.orgId === orgId && ct.record.status === 'active').map((ct) => ct.record.patientId)
+      this.careTeams.filter((ct) => ct.orgId === orgId && isEntryLive(ct.record)).map((ct) => ct.record.patientId)
     );
     return buildAdminWorkQueue(this.orgPatients(orgId), invites, active);
   }
 
   async getActiveTeamMemberIds(orgId: string, patientId: string): Promise<string[]> {
     return this.careTeams
-      .filter((ct) => ct.orgId === orgId && ct.record.patientId === patientId && ct.record.status === 'active')
+      .filter((ct) => ct.orgId === orgId && ct.record.patientId === patientId && isEntryLive(ct.record))
       .map((ct) => ct.record.userId);
   }
 
@@ -682,6 +693,12 @@ export class MockDataService implements DataService {
       });
       return;
     }
+    if (existing.record.coverFor) {
+      // Task 16a: a cover entry becomes a regular membership.
+      const r = existing.record;
+      existing.record = { id: r.id, patientId: r.patientId, userId: r.userId, role: r.role, displayName: r.displayName, status: 'active', createdAt: r.createdAt };
+      return;
+    }
     if (existing.record.status === 'active') {
       throw new CareTeamError(`${staff.displayName} is already on this care team.`);
     }
@@ -697,6 +714,97 @@ export class MockDataService implements DataService {
     }
     existing.record = { ...existing.record, status: 'removed', removedAt: new Date().toISOString() };
   }
+
+  // ---- Task 16a: absence cover (same outcomes as careTeams.ts; rules are proven in test/staff-cover.test.ts) ----
+
+  async previewCover(orgId: string, staffUid: string, coverUid: string): Promise<CoverPreview> {
+    const now = Date.now();
+    const mine = (uid: string) => this.careTeams.filter((ct) => ct.orgId === orgId && ct.record.userId === uid).map((ct) => ct.record);
+    const busy = new Set(
+      mine(coverUid).filter((e) => e.status === 'active' && (!e.endsAt || Date.parse(e.endsAt) > now)).map((e) => e.patientId)
+    );
+    const named = mine(staffUid)
+      .filter((e) => e.status === 'active' && !e.coverFor)
+      .map((e) => {
+        const p = this.patients.get(e.patientId)?.patient;
+        return { patientId: e.patientId, patientName: p ? `${p.firstName} ${p.lastName}` : e.patientId };
+      })
+      .sort((a, b) => a.patientName.localeCompare(b.patientName));
+    return { patients: named.filter((p) => !busy.has(p.patientId)), skipped: named.filter((p) => busy.has(p.patientId)) };
+  }
+
+  async startCover(orgId: string, _adminUid: string, input: StartCoverInput): Promise<{ absenceId: string; covered: number }> {
+    validateCoverInput(input);
+    const away = this.users.get(input.staffUid);
+    const cover = this.users.get(input.coverUid);
+    const isStaff = (u?: UserRecord) => !!u && u.orgId === orgId && (u.role === 'clinician' || u.role === 'nurse');
+    if (!away || !cover || !isStaff(away) || !isStaff(cover)) {
+      throw new CareTeamError('Choose a clinician or nurse from this organisation.');
+    }
+    const preview = await this.previewCover(orgId, input.staffUid, input.coverUid);
+    if (preview.patients.length === 0) {
+      throw new CareTeamError(`${cover.displayName} already cares for all of ${away.displayName}'s patients.`);
+    }
+    const absenceId = `absence_${this.absences.length + 1}`;
+    const startsAt = input.startsAt.toISOString();
+    const endsAt = input.endsAt.toISOString();
+    this.absences.push({
+      orgId,
+      absence: {
+        id: absenceId, staffUid: away.uid, staffName: away.displayName, coverUid: cover.uid, coverName: cover.displayName,
+        startsAt, endsAt, status: 'active', createdAt: new Date().toISOString(),
+      },
+    });
+    for (const { patientId } of preview.patients) {
+      const id = careTeamEntryId(patientId, cover.uid);
+      const record: CareTeamMemberRecord = {
+        id, patientId, userId: cover.uid, role: cover.role as 'clinician' | 'nurse', displayName: cover.displayName,
+        status: 'active', createdAt: new Date().toISOString(),
+        coverFor: away.uid, coverForName: away.displayName, absenceId, startsAt, endsAt,
+      };
+      const existing = this.careTeams.find((ct) => ct.orgId === orgId && ct.record.id === id);
+      if (existing) existing.record = { ...record, createdAt: existing.record.createdAt };
+      else this.careTeams.push({ orgId, record });
+    }
+    return { absenceId, covered: preview.patients.length };
+  }
+
+  async changeCoverEnd(orgId: string, absenceId: string, change: CoverChange): Promise<void> {
+    const item = this.absences.find((a) => a.orgId === orgId && a.absence.id === absenceId);
+    if (!item) throw new CareTeamError('Absence not found.');
+    const a = item.absence;
+    if (a.status !== 'active') throw new CareTeamError('This cover has already finished.');
+    const now = new Date();
+    const started = now.getTime() >= Date.parse(a.startsAt);
+    if (change.kind === 'extend') {
+      if (change.endsAt <= now || change.endsAt.getTime() <= Date.parse(a.startsAt)) {
+        throw new CareTeamError('The new end date must be in the future and after the start.');
+      }
+      a.endsAt = change.endsAt.toISOString();
+    } else if (change.kind === 'end') {
+      if (!started) throw new CareTeamError('This cover has not started. Cancel it instead.');
+      a.status = 'ended';
+      a.endsAt = now.toISOString();
+    } else {
+      if (started) throw new CareTeamError('This cover has started. End it instead.');
+      a.status = 'cancelled';
+    }
+    for (const ct of this.careTeams) {
+      if (ct.orgId !== orgId || ct.record.absenceId !== absenceId || ct.record.status !== 'active') continue;
+      ct.record =
+        change.kind === 'extend'
+          ? { ...ct.record, endsAt: a.endsAt }
+          : { ...ct.record, status: 'removed', removedAt: now.toISOString() };
+    }
+  }
+
+  async listAbsences(orgId: string): Promise<StaffAbsence[]> {
+    return this.absences
+      .filter((a) => a.orgId === orgId)
+      .map((a) => ({ ...a.absence }))
+      .sort((x, y) => y.startsAt.localeCompare(x.startsAt));
+  }
+
 
   async listOrganizations(): Promise<OrganizationSummary[]> {
     return Array.from(this.orgNames.entries())

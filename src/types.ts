@@ -48,6 +48,9 @@ export interface PatientCareTeamMember {
   userId: string;
   displayName: string;
   role: 'clinician' | 'nurse';
+  /** Task 16a: set when this person is covering for someone. */
+  coverForName?: string;
+  endsAt?: string;
 }
 
 export interface PatientOrgCareTeam {
@@ -71,6 +74,27 @@ export interface CareTeamMemberRecord {
   createdAt?: string;
   joinedAt?: string;
   removedAt?: string;
+  /** Task 16a: cover entries only. Access counts only from startsAt until endsAt. */
+  coverFor?: string;
+  coverForName?: string;
+  absenceId?: string;
+  startsAt?: string;
+  endsAt?: string;
+}
+
+/** Task 16a: one staff absence and who covers it. */
+export type StaffAbsenceStatus = 'active' | 'ended' | 'cancelled';
+
+export interface StaffAbsence {
+  id: string;
+  staffUid: string;
+  staffName: string;
+  coverUid: string;
+  coverName: string;
+  startsAt: string;
+  endsAt: string;
+  status: StaffAbsenceStatus;
+  createdAt?: string;
 }
 
 export interface ClinicalNote {

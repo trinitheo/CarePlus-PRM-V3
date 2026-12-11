@@ -140,6 +140,13 @@ export const PatientCareTeamView: React.FC<PatientCareTeamViewProps> = ({ curren
                           <div className={`text-sm font-semibold truncate ${tokens.text.title}`}>
                             {member.displayName}
                           </div>
+                          {member.coverForName && (
+                            <div className={`text-xs ${tokens.text.muted}`}>
+                              Covering for {member.coverForName}
+                              {member.endsAt &&
+                                ` until ${new Date(member.endsAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`}
+                            </div>
+                          )}
                           <div className="mt-1 flex items-center gap-2">
                             <span
                               className={`px-2 py-0.5 rounded text-[11px] uppercase font-semibold border ${tokens.roles[member.role]}`}

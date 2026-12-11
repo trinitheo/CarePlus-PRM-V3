@@ -52,13 +52,49 @@ service cloud.firestore {
         getUserData().orgId == orgId &&
         getUserData().role in ['clinician', 'nurse'] &&
         exists(/databases/$(database)/documents/organizations/$(orgId)/care_teams/$(patientId + '_' + request.auth.uid)) &&
-        get(/databases/$(database)/documents/organizations/$(orgId)/care_teams/$(patientId + '_' + request.auth.uid)).data.status == 'active';
+        entryLive(get(/databases/$(database)/documents/organizations/$(orgId)/care_teams/$(patientId + '_' + request.auth.uid)).data);
+    }
+
+    // Task 16a: a clinician or nurse of this org, with this exact name.
+    function staffOfOrg(orgId, uid, name) {
+      let u = get(/databases/$(database)/documents/users/$(uid)).data;
+      return u.orgId == orgId && u.role in ['clinician', 'nurse'] && u.displayName == name;
+    }
+
+    // Task 16a: an active entry counts only inside its cover window, if it has one.
+    // Regular entries have no endsAt and behave as before.
+    function entryLive(d) {
+      return d.status == 'active' &&
+        (!('endsAt' in d) || (request.time >= d.startsAt && request.time < d.endsAt));
     }
 
     // Task 14a: is this uid an active member of the patient's care team?
     function isActiveMember(orgId, patientId, uid) {
       return exists(/databases/$(database)/documents/organizations/$(orgId)/care_teams/$(patientId + '_' + uid)) &&
-        get(/databases/$(database)/documents/organizations/$(orgId)/care_teams/$(patientId + '_' + uid)).data.status == 'active';
+        entryLive(get(/databases/$(database)/documents/organizations/$(orgId)/care_teams/$(patientId + '_' + uid)).data);
+    }
+
+    // Task 16a: cover entries. A cover entry is tied to a staff_absences
+    // record: same people and the same window. The absent person must be an
+    // active regular (non-cover) member of this patient's team.
+    function coverKeys() {
+      return ['coverFor', 'coverForName', 'absenceId', 'startsAt', 'endsAt'];
+    }
+
+    function validCover(orgId, d) {
+      let absence = get(/databases/$(database)/documents/organizations/$(orgId)/staff_absences/$(d.absenceId)).data;
+      let awayEntry = /databases/$(database)/documents/organizations/$(orgId)/care_teams/$(d.patientId + '_' + d.coverFor);
+      return d.keys().hasAll(coverKeys()) &&
+        d.coverFor is string && d.coverFor != d.userId &&
+        d.coverForName is string && d.absenceId is string &&
+        d.startsAt is timestamp && d.endsAt is timestamp &&
+        d.endsAt > d.startsAt && d.endsAt >= request.time &&
+        absence.staffUid == d.coverFor && absence.coverUid == d.userId &&
+        absence.staffName == d.coverForName &&
+        absence.startsAt == d.startsAt && absence.endsAt == d.endsAt &&
+        exists(awayEntry) &&
+        get(awayEntry).data.status == 'active' &&
+        !('coverFor' in get(awayEntry).data);
     }
 
     function mentionedMessage(notice) {
@@ -440,7 +476,10 @@ service cloud.firestore {
           teamMemberId == request.resource.data.patientId + '_' + request.resource.data.userId &&
           request.resource.data.status == 'active' &&
           request.resource.data.role in ['clinician', 'nurse'] &&
-          request.resource.data.keys().hasOnly(['patientId', 'userId', 'displayName', 'role', 'status', 'createdAt']) &&
+          request.resource.data.keys().hasOnly(['patientId', 'userId', 'displayName', 'role', 'status', 'createdAt', 'coverFor', 'coverForName', 'absenceId', 'startsAt', 'endsAt']) &&
+          // Task 16a: only the admin creates cover entries, and they must be valid.
+          (!request.resource.data.keys().hasAny(coverKeys()) ||
+           (isOrgAdmin(orgId) && validCover(orgId, request.resource.data))) &&
           exists(/databases/$(database)/documents/organizations/$(orgId)/patients/$(request.resource.data.patientId)) &&
           exists(/databases/$(database)/documents/users/$(request.resource.data.userId)) &&
           get(/databases/$(database)/documents/users/$(request.resource.data.userId)).data.orgId == orgId &&
@@ -456,9 +495,55 @@ service cloud.firestore {
           request.resource.data.userId == resource.data.userId &&
           request.resource.data.role == resource.data.role &&
           request.resource.data.displayName == resource.data.displayName &&
-          onlyChanges(['status', 'removedAt']) &&
-          ((isOrgAdmin(orgId) && request.resource.data.status in ['active', 'removed']) ||
-           (isActiveClinicianOnTeam(orgId, resource.data.patientId) && request.resource.data.status == 'removed'));
+          ((isOrgAdmin(orgId) &&
+            onlyChanges(['status', 'removedAt', 'coverFor', 'coverForName', 'absenceId', 'startsAt', 'endsAt']) &&
+            request.resource.data.status in ['active', 'removed'] &&
+            // Task 16a: an active entry with cover fields must be a valid cover.
+            (request.resource.data.status == 'removed' ||
+             !request.resource.data.keys().hasAny(coverKeys()) ||
+             validCover(orgId, request.resource.data))) ||
+           (isActiveClinicianOnTeam(orgId, resource.data.patientId) &&
+            onlyChanges(['status', 'removedAt']) &&
+            request.resource.data.status == 'removed'));
+
+        allow delete: if false;
+      }
+
+      // Task 16a: staff absences. One record per absence; its cover entries
+      // in care_teams carry the same window. Admin only; nothing is deleted.
+      match /staff_absences/{absenceId} {
+        allow read: if isOrgAdmin(orgId);
+
+        allow create: if isOrgAdmin(orgId) &&
+          request.resource.data.keys().hasOnly(['staffUid', 'staffName', 'coverUid', 'coverName', 'startsAt', 'endsAt', 'status', 'createdAt', 'createdBy']) &&
+          request.resource.data.status == 'active' &&
+          request.resource.data.createdBy == request.auth.uid &&
+          request.resource.data.createdAt == request.time &&
+          request.resource.data.staffUid != request.resource.data.coverUid &&
+          request.resource.data.startsAt is timestamp && request.resource.data.endsAt is timestamp &&
+          request.resource.data.endsAt > request.resource.data.startsAt &&
+          request.resource.data.endsAt >= request.time &&
+          staffOfOrg(orgId, request.resource.data.staffUid, request.resource.data.staffName) &&
+          staffOfOrg(orgId, request.resource.data.coverUid, request.resource.data.coverName);
+
+        // End now (status 'ended', endsAt = now), extend (later endsAt),
+        // or cancel a cover that has not started (status 'cancelled').
+        allow update: if isOrgAdmin(orgId) &&
+          resource.data.status == 'active' &&
+          onlyChanges(['endsAt', 'status']) &&
+          request.resource.data.endsAt is timestamp &&
+          // Change the end date (extend or shorten), still in the future
+          ((request.resource.data.status == 'active' &&
+            request.resource.data.endsAt > request.resource.data.startsAt &&
+            request.resource.data.endsAt >= request.time) ||
+           // End now: only once started; the end becomes this moment
+           (request.resource.data.status == 'ended' &&
+            request.time > resource.data.startsAt &&
+            request.resource.data.endsAt == request.time) ||
+           // Cancel a cover that has not started
+           (request.resource.data.status == 'cancelled' &&
+            request.time < resource.data.startsAt &&
+            request.resource.data.endsAt == resource.data.endsAt));
 
         allow delete: if false;
       }

@@ -18,6 +18,9 @@ import type { StaffProfileUpdate } from './staffProfile';
 import type { OrganizationSummary } from './platformOwner';
 
 export type { OrganizationSummary } from './platformOwner';
+export type { CoverPreview, CoverPreviewPatient, StartCoverInput, CoverChange } from './careTeams';
+import type { CoverPreview, StartCoverInput, CoverChange } from './careTeams';
+import type { StaffAbsence } from '../types';
 
 export type { StaffProfileUpdate } from './staffProfile';
 
@@ -106,4 +109,12 @@ export interface DataService {
   removeCareTeamMember(orgId: string, patientId: string, staffUid: string): Promise<void>;
   /** Task 15 (admin): pending invites, files with no active team, files not yet invited. */
   getAdminWorkQueue(orgId: string): Promise<AdminWorkQueue>;
+  /** Task 16a (admin): which of the absent person's patients the cover person would pick up. */
+  previewCover(orgId: string, staffUid: string, coverUid: string): Promise<CoverPreview>;
+  /** Task 16a (admin): record an absence and add time-limited cover entries. */
+  startCover(orgId: string, adminUid: string, input: StartCoverInput): Promise<{ absenceId: string; covered: number }>;
+  /** Task 16a (admin): end now, cancel before it starts, or change the end date. */
+  changeCoverEnd(orgId: string, absenceId: string, change: CoverChange): Promise<void>;
+  /** Task 16a (admin): the organisation's absences. */
+  listAbsences(orgId: string): Promise<StaffAbsence[]>;
 }
