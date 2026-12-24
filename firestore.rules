@@ -55,6 +55,24 @@ service cloud.firestore {
         entryLive(get(/databases/$(database)/documents/organizations/$(orgId)/care_teams/$(patientId + '_' + request.auth.uid)).data);
     }
 
+    // Task 17a: follow-ups. A fixed label, or "other" with up to 40 characters
+    // (no clinical details: the admin sees it).
+    function validFollowUpLabel(d) {
+      return d.label in ['review', 'results', 'medication', 'post_procedure', 'annual', 'vaccination', 'other'] &&
+        ((d.label == 'other' && d.otherText is string && d.otherText.trim().size() > 0 && d.otherText.size() <= 40) ||
+         (d.label != 'other' && !('otherText' in d)));
+    }
+
+    function isDay(v) {
+      return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function closedByMe() {
+      return request.resource.data.closedAt == request.time &&
+        request.resource.data.closedBy == request.auth.uid &&
+        request.resource.data.closedByName == getUserData().displayName;
+    }
+
     // Task 14b: title 1-120 characters; optional details up to 1000; optional due date YYYY-MM-DD.
     function validRequestText(d) {
       return d.title is string && d.title.trim().size() > 0 && d.title.size() <= 120 &&
@@ -573,6 +591,104 @@ service cloud.firestore {
             request.resource.data.status == 'removed'));
 
         allow delete: if false;
+      }
+
+      // Task 17a: follow-ups. The care team asks for the patient to be seen
+      // again by a date; the clinic's admin contacts the patient and books it.
+      // Only the admin and the patient's current care team see them. The
+      // contact log can't be changed; nothing is deleted.
+      match /followups/{fuId} {
+        allow read: if !isPlatformOwner() &&
+          (isOrgAdmin(orgId) || isActiveCareTeamMember(orgId, resource.data.patientId));
+
+        allow create: if !isPlatformOwner() &&
+          isActiveCareTeamMember(orgId, request.resource.data.patientId) &&
+          request.resource.data.keys().hasAll(['patientId', 'patientName', 'label', 'dueDate', 'status', 'failedAttempts', 'attemptCount', 'createdBy', 'createdByName', 'createdAt', 'updatedAt']) &&
+          request.resource.data.keys().hasOnly(['patientId', 'patientName', 'label', 'otherText', 'dueDate', 'status', 'failedAttempts', 'attemptCount', 'createdBy', 'createdByName', 'createdAt', 'updatedAt']) &&
+          validFollowUpLabel(request.resource.data) &&
+          isDay(request.resource.data.dueDate) &&
+          request.resource.data.status == 'to_contact' &&
+          request.resource.data.failedAttempts == 0 &&
+          request.resource.data.attemptCount == 0 &&
+          request.resource.data.createdBy == request.auth.uid &&
+          request.resource.data.createdByName == getUserData().displayName &&
+          request.resource.data.createdAt == request.time &&
+          request.resource.data.updatedAt == request.time &&
+          request.resource.data.patientName ==
+            get(/databases/$(database)/documents/organizations/$(orgId)/patients/$(request.resource.data.patientId)).data.firstName + ' ' +
+            get(/databases/$(database)/documents/organizations/$(orgId)/patients/$(request.resource.data.patientId)).data.lastName;
+
+        allow update: if !isPlatformOwner() &&
+          request.resource.data.updatedAt == request.time &&
+          (
+            // Admin: log a contact attempt (written in the same batch as the
+            // attempt). The 3rd failed attempt makes the patient unreachable.
+            (isOrgAdmin(orgId) &&
+             resource.data.status == 'to_contact' &&
+             onlyChanges(['attemptCount', 'failedAttempts', 'status', 'updatedAt']) &&
+             request.resource.data.attemptCount == resource.data.attemptCount + 1 &&
+             !exists(/databases/$(database)/documents/organizations/$(orgId)/followups/$(fuId)/attempts/$('a' + string(request.resource.data.attemptCount))) &&
+             ((getAfter(/databases/$(database)/documents/organizations/$(orgId)/followups/$(fuId)/attempts/$('a' + string(request.resource.data.attemptCount))).data.outcome == 'contact_made' &&
+               request.resource.data.failedAttempts == resource.data.failedAttempts &&
+               request.resource.data.status == 'to_contact') ||
+              (getAfter(/databases/$(database)/documents/organizations/$(orgId)/followups/$(fuId)/attempts/$('a' + string(request.resource.data.attemptCount))).data.outcome in ['no_answer', 'left_message', 'messaged'] &&
+               request.resource.data.failedAttempts == resource.data.failedAttempts + 1 &&
+               ((request.resource.data.failedAttempts >= 3 && request.resource.data.status == 'unreachable') ||
+                (request.resource.data.failedAttempts < 3 && request.resource.data.status == 'to_contact'))))) ||
+            // Admin: booked for a date (or moved), or the patient declined.
+            (isOrgAdmin(orgId) &&
+             resource.data.status in ['to_contact', 'booked'] &&
+             onlyChanges(['status', 'bookedFor', 'updatedAt']) &&
+             request.resource.data.status == 'booked' &&
+             isDay(request.resource.data.bookedFor)) ||
+            (isOrgAdmin(orgId) &&
+             resource.data.status == 'to_contact' &&
+             onlyChanges(['status', 'updatedAt']) &&
+             request.resource.data.status == 'declined') ||
+            // Care team: done (by hand, or when signing a note of their own), or cancelled.
+            (isActiveCareTeamMember(orgId, resource.data.patientId) &&
+             resource.data.status in ['to_contact', 'booked', 'unreachable', 'declined'] &&
+             closedByMe() &&
+             ((request.resource.data.status == 'done' &&
+               onlyChanges(['status', 'closedAt', 'closedBy', 'closedByName', 'closedByNoteId', 'updatedAt']) &&
+               (!('closedByNoteId' in request.resource.data) ||
+                (getAfter(/databases/$(database)/documents/organizations/$(orgId)/patients/$(resource.data.patientId)/notes/$(request.resource.data.closedByNoteId)).data.status == 'final' &&
+                 getAfter(/databases/$(database)/documents/organizations/$(orgId)/patients/$(resource.data.patientId)/notes/$(request.resource.data.closedByNoteId)).data.authorId == request.auth.uid))) ||
+              (request.resource.data.status == 'cancelled' &&
+               onlyChanges(['status', 'closedAt', 'closedBy', 'closedByName', 'updatedAt'])))) ||
+            // Care team: a new "see by" date. Unreachable or declined goes back to the admin's list.
+            (isActiveCareTeamMember(orgId, resource.data.patientId) &&
+             onlyChanges(['dueDate', 'status', 'failedAttempts', 'updatedAt']) &&
+             isDay(request.resource.data.dueDate) &&
+             ((resource.data.status in ['to_contact', 'booked'] &&
+               request.resource.data.status == resource.data.status &&
+               request.resource.data.failedAttempts == resource.data.failedAttempts) ||
+              (resource.data.status in ['unreachable', 'declined'] &&
+               request.resource.data.status == 'to_contact' &&
+               request.resource.data.failedAttempts == 0)))
+          );
+
+        allow delete: if false;
+
+        // The contact log: written by the admin with the follow-up update; never changed.
+        match /attempts/{attemptId} {
+          allow read: if !isPlatformOwner() &&
+            (isOrgAdmin(orgId) ||
+             isActiveCareTeamMember(orgId, get(/databases/$(database)/documents/organizations/$(orgId)/followups/$(fuId)).data.patientId));
+
+          allow create: if !isPlatformOwner() &&
+            isOrgAdmin(orgId) &&
+            request.resource.data.keys().hasOnly(['outcome', 'at', 'by', 'byName']) &&
+            request.resource.data.outcome in ['no_answer', 'left_message', 'messaged', 'contact_made'] &&
+            request.resource.data.at == request.time &&
+            request.resource.data.by == request.auth.uid &&
+            request.resource.data.byName == getUserData().displayName &&
+            getAfter(/databases/$(database)/documents/organizations/$(orgId)/followups/$(fuId)).data.attemptCount ==
+              get(/databases/$(database)/documents/organizations/$(orgId)/followups/$(fuId)).data.attemptCount + 1 &&
+            attemptId == 'a' + string(getAfter(/databases/$(database)/documents/organizations/$(orgId)/followups/$(fuId)).data.attemptCount);
+
+          allow update, delete: if false;
+        }
       }
 
       // Task 16a: staff absences. One record per absence; its cover entries

@@ -5,6 +5,7 @@ import { absenceCounter, absencePhase } from './StaffCoverPanel';
 import { dataService } from '../../services';
 import type { AdminQueueItem, AdminQueueInvite, AdminWorkQueue } from '../../services/types';
 import { tokens } from '../../theme/tokens';
+import { FollowUpList } from './FollowUpList';
 
 interface AdminTodayProps {
   currentUser: UserRecord;
@@ -195,6 +196,8 @@ export const AdminToday: React.FC<AdminTodayProps> = ({ currentUser, orgId, onNe
           )}
         </div>
       )}
+
+      <FollowUpList orgId={orgId} currentUser={currentUser} />
 
       {away.length > 0 && <StaffAwayCard absences={away} onOpen={onOpenCover} />}
     </div>

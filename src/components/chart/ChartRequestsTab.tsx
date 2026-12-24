@@ -4,6 +4,7 @@ import type { CareRequest, CareRequestKind, UserRecord } from '../../types';
 import { dataService } from '../../services';
 import { isOverdue, MAX_REQUEST_DETAILS, MAX_REQUEST_TITLE } from '../../services/requests';
 import { tokens } from '../../theme/tokens';
+import { ChartFollowUps } from './ChartFollowUps';
 
 interface ChartRequestsTabProps {
   orgId: string;
@@ -97,6 +98,8 @@ export const ChartRequestsTab: React.FC<ChartRequestsTabProps> = ({ orgId, patie
 
   return (
     <div className="space-y-6">
+      <ChartFollowUps orgId={orgId} patientId={patientId} currentUser={currentUser} />
+
       <section aria-label="Add a request or action" className={`p-5 rounded-xl border space-y-4 ${tokens.surfaces.card} ${tokens.borders.default}`}>
         <h3 className={`text-base font-bold flex items-center gap-2 ${tokens.text.title}`}>
           <ClipboardList className="w-5 h-5" /> Add a request or action

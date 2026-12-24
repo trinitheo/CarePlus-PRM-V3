@@ -20,7 +20,9 @@ import type { OrganizationSummary } from './platformOwner';
 export type { OrganizationSummary } from './platformOwner';
 export type { CoverPreview, CoverPreviewPatient, StartCoverInput, CoverChange, ReassignPreview } from './careTeams';
 import type { CoverPreview, StartCoverInput, CoverChange, ReassignPreview } from './careTeams';
-import type { StaffAbsence, CareRequest, CareRequestStatus } from '../types';
+import type { StaffAbsence, CareRequest, CareRequestStatus, FollowUp, ContactAttempt, ContactOutcome } from '../types';
+import type { FollowUpActor, FollowUpInput } from './followups';
+export type { FollowUpActor, FollowUpInput } from './followups';
 import type { RequestActor, RequestInput } from './requests';
 export type { RequestActor, RequestInput } from './requests';
 
@@ -127,6 +129,21 @@ export interface DataService {
   updateRequest(orgId: string, patientId: string, requestId: string, input: RequestInput): Promise<void>;
   /** Task 14b: team marks done or reopens; patient marks an "asking you" item done. */
   setRequestStatus(orgId: string, patientId: string, requestId: string, status: CareRequestStatus, actor: RequestActor): Promise<void>;
+  /** Task 17a (admin): every follow-up of the clinic. */
+  listOrgFollowUps(orgId: string): Promise<FollowUp[]>;
+  /** Task 17a (care team): one patient's follow-ups. */
+  listPatientFollowUps(orgId: string, patientId: string): Promise<FollowUp[]>;
+  /** Task 17a (admin or care team): the contact log, oldest first. */
+  listContactAttempts(orgId: string, followUpId: string): Promise<ContactAttempt[]>;
+  /** Task 17a (care team). */
+  createFollowUp(orgId: string, patientId: string, patientName: string, creator: FollowUpActor, input: FollowUpInput): Promise<string>;
+  /** Task 17a (admin): the 3rd failed attempt marks the patient unreachable. */
+  logContactAttempt(orgId: string, followUpId: string, outcome: ContactOutcome, admin: FollowUpActor): Promise<void>;
+  bookFollowUp(orgId: string, followUpId: string, bookedFor: string): Promise<void>;
+  declineFollowUp(orgId: string, followUpId: string): Promise<void>;
+  /** Task 17a (care team): done or cancelled. */
+  closeFollowUp(orgId: string, followUpId: string, status: 'done' | 'cancelled', actor: FollowUpActor): Promise<void>;
+  changeFollowUpDate(orgId: string, followUpId: string, dueDate: string): Promise<void>;
   /** Task 14b (patient): clear the New marker. */
   markRequestsSeen(orgId: string, patientId: string, requestIds: string[]): Promise<void>;
   /** Task 16b (admin): what moving every patient from one person to another would do. */

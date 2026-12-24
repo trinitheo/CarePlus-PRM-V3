@@ -39,6 +39,8 @@ import {
   type RequestActor,
   type RequestInput,
 } from './requests';
+import * as fu from './followups';
+import type { FollowUp, ContactAttempt, ContactOutcome } from '../types';
 import { listMessages, listMyMentions, markMentionRead, postMessage, type PostMessageInput } from './messages';
 import {
   cancelPatientInvite,
@@ -498,6 +500,42 @@ export class FirestoreDataService implements DataService {
 
   async markRequestsSeen(orgId: string, patientId: string, requestIds: string[]): Promise<void> {
     return markRequestsSeen(this.db, orgId, patientId, requestIds);
+  }
+
+  async listOrgFollowUps(orgId: string): Promise<FollowUp[]> {
+    return fu.listOrgFollowUps(this.db, orgId);
+  }
+
+  async listPatientFollowUps(orgId: string, patientId: string): Promise<FollowUp[]> {
+    return fu.listPatientFollowUps(this.db, orgId, patientId);
+  }
+
+  async listContactAttempts(orgId: string, followUpId: string): Promise<ContactAttempt[]> {
+    return fu.listContactAttempts(this.db, orgId, followUpId);
+  }
+
+  async createFollowUp(orgId: string, patientId: string, patientName: string, creator: fu.FollowUpActor, input: fu.FollowUpInput): Promise<string> {
+    return fu.createFollowUp(this.db, orgId, patientId, patientName, creator, input);
+  }
+
+  async logContactAttempt(orgId: string, followUpId: string, outcome: ContactOutcome, admin: fu.FollowUpActor): Promise<void> {
+    return fu.logContactAttempt(this.db, orgId, followUpId, outcome, admin);
+  }
+
+  async bookFollowUp(orgId: string, followUpId: string, bookedFor: string): Promise<void> {
+    return fu.bookFollowUp(this.db, orgId, followUpId, bookedFor);
+  }
+
+  async declineFollowUp(orgId: string, followUpId: string): Promise<void> {
+    return fu.declineFollowUp(this.db, orgId, followUpId);
+  }
+
+  async closeFollowUp(orgId: string, followUpId: string, status: 'done' | 'cancelled', actor: fu.FollowUpActor): Promise<void> {
+    return fu.closeFollowUp(this.db, orgId, followUpId, status, actor);
+  }
+
+  async changeFollowUpDate(orgId: string, followUpId: string, dueDate: string): Promise<void> {
+    return fu.changeFollowUpDate(this.db, orgId, followUpId, dueDate);
   }
 
   async previewReassign(orgId: string, fromUid: string, toUid: string): Promise<ReassignPreview> {

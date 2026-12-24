@@ -140,6 +140,25 @@ export interface RequestSeedItem {
   patientSeen: boolean;
 }
 
+/** Task 17a: demo follow-ups. */
+export interface FollowUpSeedItem {
+  id: string;
+  orgId: string;
+  patientId: string;
+  patientName: string;
+  label: 'review' | 'results' | 'medication' | 'post_procedure' | 'annual' | 'vaccination' | 'other';
+  otherText?: string;
+  /** "See by" date as days from today. */
+  dueInDays: number;
+  status: 'to_contact' | 'booked' | 'unreachable';
+  /** Outcomes already logged, oldest first. */
+  attempts: ('no_answer' | 'left_message' | 'messaged' | 'contact_made')[];
+  bookedInDays?: number;
+  createdBy: string;
+  createdByName: string;
+  offsetMs: number;
+}
+
 export interface CanonicalSeedData {
   organizations: SeedEntry<OrganizationSeedData>[];
   firstAdmins: SeedEntry<StaffUserSeedData>[];
@@ -153,6 +172,7 @@ export interface CanonicalSeedData {
   prescriptions: ClinicalPrescriptionSeedItem[];
   messages: MessageSeedItem[];
   requests: RequestSeedItem[];
+  followups: FollowUpSeedItem[];
 }
 
 export const CANONICAL_SEED: CanonicalSeedData = {
@@ -800,6 +820,24 @@ export const CANONICAL_SEED: CanonicalSeedData = {
       ownerRole: 'clinician',
       offsetMs: 26 * 3600 * 1000,
       patientSeen: true,
+    },
+  ],
+  followups: [
+    {
+      id: 'fu_alice', orgId: 'clinic_a', patientId: 'patient_A', patientName: 'Alice Smith', label: 'review',
+      dueInDays: 6, status: 'to_contact', attempts: ['no_answer'], createdBy: 'dr_smith', createdByName: 'Dr. Sarah Smith', offsetMs: 3 * 864e5,
+    },
+    {
+      id: 'fu_bob', orgId: 'clinic_a', patientId: 'patient_B', patientName: 'Bob Johnson', label: 'results',
+      dueInDays: -2, status: 'to_contact', attempts: [], createdBy: 'dr_smith', createdByName: 'Dr. Sarah Smith', offsetMs: 9 * 864e5,
+    },
+    {
+      id: 'fu_carol', orgId: 'clinic_a', patientId: 'patient_C', patientName: 'Carol White', label: 'medication',
+      dueInDays: 1, status: 'unreachable', attempts: ['no_answer', 'left_message', 'no_answer'], createdBy: 'nurse_amy', createdByName: 'Nurse Amy Adams', offsetMs: 8 * 864e5,
+    },
+    {
+      id: 'fu_david', orgId: 'clinic_a', patientId: 'patient_D', patientName: 'David Brown', label: 'other', otherText: 'Dressing change',
+      dueInDays: 4, status: 'booked', attempts: ['contact_made'], bookedInDays: 3, createdBy: 'nurse_amy', createdByName: 'Nurse Amy Adams', offsetMs: 2 * 864e5,
     },
   ],
 };

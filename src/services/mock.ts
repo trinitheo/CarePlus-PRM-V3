@@ -19,6 +19,8 @@ import type {
 } from './types';
 import type { IdType, PatientInvite, CareMessage, MentionNotice, StaffAbsence, CareRequest, CareRequestStatus } from '../types';
 import { RequestError, validateRequest, type RequestActor, type RequestInput } from './requests';
+import { CONTACT_OUTCOMES, FollowUpError, UNREACHABLE_AFTER, validateFollowUp, type FollowUpActor, type FollowUpInput } from './followups';
+import type { FollowUp, ContactAttempt, ContactOutcome } from '../types';
 import { MessageError, mentionNoticeId, validateMessage, type PostMessageInput } from './messages';
 import { PatientInviteError, normalizeInviteEmail, validateInviteEmail } from './patientInvites';
 import {
@@ -69,6 +71,7 @@ export class MockDataService implements DataService {
   // Task 14a: messages and per-user mention notices
   private messages: { orgId: string; patientId: string; record: CareMessage }[] = [];
   private requests: { orgId: string; patientId: string; record: CareRequest }[] = [];
+  private followups: { orgId: string; record: FollowUp; attempts: ContactAttempt[] }[] = [];
   private mentions = new Map<string, MentionNotice[]>();
 
   constructor() {
@@ -96,6 +99,7 @@ export class MockDataService implements DataService {
     this.absences = [];
     this.messages = [];
     this.requests = [];
+    this.followups = [];
     this.mentions.clear();
     for (const org of CANONICAL_SEED.organizations) {
       this.orgNames.set(org.id, org.data.name);
@@ -224,6 +228,26 @@ export class MockDataService implements DataService {
       for (const uid of m.mentions ?? []) {
         this.addMention(uid, m.orgId, m.patientId, m.id, m.authorId, m.authorName, m.body, createdAt);
       }
+    }
+
+    // Task 17a: demo follow-ups
+    for (const f of CANONICAL_SEED.followups) {
+      const day = (n: number) => new Date(now + n * 864e5).toLocaleDateString('en-CA');
+      const createdAt = new Date(now - f.offsetMs).toISOString();
+      const attempts = f.attempts.map((outcome, i) => ({
+        id: `a${i + 1}`, outcome, at: new Date(now - f.offsetMs + (i + 1) * 864e5).toISOString(), by: 'admin_1', byName: 'System Admin',
+      }));
+      this.followups.push({
+        orgId: f.orgId,
+        attempts,
+        record: {
+          id: f.id, patientId: f.patientId, patientName: f.patientName, label: f.label, ...(f.otherText ? { otherText: f.otherText } : {}),
+          dueDate: day(f.dueInDays), status: f.status, attemptCount: attempts.length,
+          failedAttempts: f.attempts.filter((o) => o !== 'contact_made').length,
+          ...(f.bookedInDays !== undefined ? { bookedFor: day(f.bookedInDays) } : {}),
+          createdBy: f.createdBy, createdByName: f.createdByName, createdAt, updatedAt: createdAt,
+        },
+      });
     }
 
     // Task 14b: demo requests and actions
@@ -874,6 +898,69 @@ export class MockDataService implements DataService {
       if (fromEntry) fromEntry.record = { ...fromEntry.record, status: 'removed', removedAt: new Date().toISOString() };
     }
     return { moved: all.length, coversEnded: preview.coversToEnd.length };
+  }
+
+  // ---- Task 17a: follow-ups (same outcomes as followups.ts; rules are proven in test/followups.test.ts) ----
+
+  private findFollowUp(orgId: string, id: string) {
+    const item = this.followups.find((f) => f.orgId === orgId && f.record.id === id);
+    if (!item) throw new FollowUpError('Follow-up not found.');
+    return item;
+  }
+
+  private touch(item: { record: FollowUp }, change: Partial<FollowUp>) {
+    item.record = { ...item.record, ...change, updatedAt: new Date().toISOString() };
+  }
+
+  async listOrgFollowUps(orgId: string): Promise<FollowUp[]> {
+    return this.followups.filter((f) => f.orgId === orgId).map((f) => ({ ...f.record })).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  }
+
+  async listPatientFollowUps(orgId: string, patientId: string): Promise<FollowUp[]> {
+    return (await this.listOrgFollowUps(orgId)).filter((f) => f.patientId === patientId);
+  }
+
+  async listContactAttempts(orgId: string, followUpId: string): Promise<ContactAttempt[]> {
+    return this.findFollowUp(orgId, followUpId).attempts.map((a) => ({ ...a }));
+  }
+
+  async createFollowUp(orgId: string, patientId: string, patientName: string, creator: FollowUpActor, input: FollowUpInput): Promise<string> {
+    const valid = validateFollowUp(input);
+    const now = new Date().toISOString();
+    const id = `fu_${this.followups.length + 1}_${Date.now()}`;
+    this.followups.push({
+      orgId, attempts: [],
+      record: { id, patientId, patientName, ...valid, status: 'to_contact', failedAttempts: 0, attemptCount: 0, createdBy: creator.uid, createdByName: creator.displayName, createdAt: now, updatedAt: now },
+    });
+    return id;
+  }
+
+  async logContactAttempt(orgId: string, followUpId: string, outcome: ContactOutcome, admin: FollowUpActor): Promise<void> {
+    const item = this.findFollowUp(orgId, followUpId);
+    if (item.record.status !== 'to_contact') throw new FollowUpError('This follow-up is not waiting for contact.');
+    const failed = CONTACT_OUTCOMES.find((o) => o.id === outcome)?.failed ?? false;
+    const n = item.record.attemptCount + 1;
+    const failedAttempts = item.record.failedAttempts + (failed ? 1 : 0);
+    item.attempts.push({ id: `a${n}`, outcome, at: new Date().toISOString(), by: admin.uid, byName: admin.displayName });
+    this.touch(item, { attemptCount: n, failedAttempts, status: failedAttempts >= UNREACHABLE_AFTER ? 'unreachable' : 'to_contact' });
+  }
+
+  async bookFollowUp(orgId: string, followUpId: string, bookedFor: string): Promise<void> {
+    this.touch(this.findFollowUp(orgId, followUpId), { status: 'booked', bookedFor });
+  }
+
+  async declineFollowUp(orgId: string, followUpId: string): Promise<void> {
+    this.touch(this.findFollowUp(orgId, followUpId), { status: 'declined' });
+  }
+
+  async closeFollowUp(orgId: string, followUpId: string, status: 'done' | 'cancelled', actor: FollowUpActor): Promise<void> {
+    this.touch(this.findFollowUp(orgId, followUpId), { status, closedAt: new Date().toISOString(), closedBy: actor.uid, closedByName: actor.displayName });
+  }
+
+  async changeFollowUpDate(orgId: string, followUpId: string, dueDate: string): Promise<void> {
+    const item = this.findFollowUp(orgId, followUpId);
+    const reopen = item.record.status === 'unreachable' || item.record.status === 'declined';
+    this.touch(item, { dueDate, ...(reopen ? { status: 'to_contact' as const, failedAttempts: 0 } : {}) });
   }
 
   // ---- Task 14b: requests and actions (same outcomes as requests.ts; rules are proven in test/requests.test.ts) ----

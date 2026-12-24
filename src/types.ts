@@ -211,3 +211,39 @@ export interface CareRequest {
   /** false until the patient has seen the latest change. */
   patientSeen: boolean;
 }
+
+// ---- Task 17a: follow-ups ----
+export type FollowUpLabel = 'review' | 'results' | 'medication' | 'post_procedure' | 'annual' | 'vaccination' | 'other';
+export type FollowUpStatus = 'to_contact' | 'booked' | 'unreachable' | 'declined' | 'done' | 'cancelled';
+export type ContactOutcome = 'no_answer' | 'left_message' | 'messaged' | 'contact_made';
+
+/** organizations/{orgId}/followups/{id}: front-desk facts only, never clinical detail. */
+export interface FollowUp {
+  id: string;
+  patientId: string;
+  patientName: string;
+  label: FollowUpLabel;
+  otherText?: string;
+  /** "See by" date, YYYY-MM-DD. */
+  dueDate: string;
+  status: FollowUpStatus;
+  failedAttempts: number;
+  attemptCount: number;
+  bookedFor?: string;
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+  closedAt?: string;
+  closedBy?: string;
+  closedByName?: string;
+  closedByNoteId?: string;
+}
+
+export interface ContactAttempt {
+  id: string;
+  outcome: ContactOutcome;
+  at: string;
+  by: string;
+  byName: string;
+}
