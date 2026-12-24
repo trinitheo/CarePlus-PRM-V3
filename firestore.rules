@@ -55,6 +55,19 @@ service cloud.firestore {
         entryLive(get(/databases/$(database)/documents/organizations/$(orgId)/care_teams/$(patientId + '_' + request.auth.uid)).data);
     }
 
+    // Task 14b: title 1-120 characters; optional details up to 1000; optional due date YYYY-MM-DD.
+    function validRequestText(d) {
+      return d.title is string && d.title.trim().size() > 0 && d.title.size() <= 120 &&
+        (!('details' in d) || (d.details is string && d.details.size() <= 1000)) &&
+        (!('dueDate' in d) || (d.dueDate is string && d.dueDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')));
+    }
+
+    function markedDoneByMe() {
+      return request.resource.data.doneAt == request.time &&
+        request.resource.data.doneBy == request.auth.uid &&
+        request.resource.data.doneByName == getUserData().displayName;
+    }
+
     // Task 16a: a clinician or nurse of this org, with this exact name.
     function staffOfOrg(orgId, uid, name) {
       let u = get(/databases/$(database)/documents/users/$(uid)).data;
@@ -382,6 +395,59 @@ service cloud.firestore {
              isActiveCareTeamMember(orgId, patientId));
 
           allow update, delete: if false;
+        }
+
+        // Task 14b: requests and actions. What each team member is asking
+        // of the patient and doing for them. Only the current care team
+        // (cover only inside its dates) and the linked patient can read.
+        // Nothing is deleted; owner, kind and creation date never change.
+        match /requests/{requestId} {
+          allow read: if !isPlatformOwner() &&
+            (isActiveCareTeamMember(orgId, patientId) || isLinkedPatient(orgId, patientId));
+
+          allow create: if !isPlatformOwner() &&
+            isActiveCareTeamMember(orgId, patientId) &&
+            request.resource.data.keys().hasAll(['kind', 'title', 'status', 'ownerId', 'ownerName', 'ownerRole', 'createdAt', 'updatedAt', 'patientSeen']) &&
+            request.resource.data.keys().hasOnly(['kind', 'title', 'details', 'dueDate', 'status', 'ownerId', 'ownerName', 'ownerRole', 'createdAt', 'updatedAt', 'patientSeen']) &&
+            request.resource.data.kind in ['asking', 'doing'] &&
+            validRequestText(request.resource.data) &&
+            request.resource.data.status == 'open' &&
+            request.resource.data.ownerId == request.auth.uid &&
+            request.resource.data.ownerName == getUserData().displayName &&
+            request.resource.data.ownerRole == getUserData().role &&
+            request.resource.data.createdAt == request.time &&
+            request.resource.data.updatedAt == request.time &&
+            request.resource.data.patientSeen == false;
+
+          allow update: if !isPlatformOwner() && (
+            // Anyone on the team marks done or reopens. The patient sees it as new.
+            (isActiveCareTeamMember(orgId, patientId) &&
+             onlyChanges(['status', 'doneAt', 'doneBy', 'doneByName', 'updatedAt', 'patientSeen']) &&
+             request.resource.data.updatedAt == request.time &&
+             request.resource.data.patientSeen == false &&
+             ((resource.data.status == 'open' && request.resource.data.status == 'done' && markedDoneByMe()) ||
+              (resource.data.status == 'done' && request.resource.data.status == 'open' &&
+               !request.resource.data.keys().hasAny(['doneAt', 'doneBy', 'doneByName'])))) ||
+            // The owner edits the wording and due date.
+            (isActiveCareTeamMember(orgId, patientId) &&
+             resource.data.ownerId == request.auth.uid &&
+             onlyChanges(['title', 'details', 'dueDate', 'updatedAt', 'patientSeen']) &&
+             validRequestText(request.resource.data) &&
+             request.resource.data.updatedAt == request.time &&
+             request.resource.data.patientSeen == false) ||
+            // The patient marks an open "asking you" item done. No reopening.
+            (isLinkedPatient(orgId, patientId) && getUserData().role == 'patient' &&
+             resource.data.kind == 'asking' &&
+             resource.data.status == 'open' && request.resource.data.status == 'done' &&
+             onlyChanges(['status', 'doneAt', 'doneBy', 'doneByName', 'patientSeen']) &&
+             markedDoneByMe() &&
+             request.resource.data.patientSeen == true) ||
+            // The patient has seen it: clears the New marker, nothing else.
+            (isLinkedPatient(orgId, patientId) && getUserData().role == 'patient' &&
+             onlyChanges(['patientSeen']) &&
+             request.resource.data.patientSeen == true));
+
+          allow delete: if false;
         }
 
         match /prescriptions/{prescriptionId} {

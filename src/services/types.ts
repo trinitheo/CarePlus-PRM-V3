@@ -20,7 +20,9 @@ import type { OrganizationSummary } from './platformOwner';
 export type { OrganizationSummary } from './platformOwner';
 export type { CoverPreview, CoverPreviewPatient, StartCoverInput, CoverChange, ReassignPreview } from './careTeams';
 import type { CoverPreview, StartCoverInput, CoverChange, ReassignPreview } from './careTeams';
-import type { StaffAbsence } from '../types';
+import type { StaffAbsence, CareRequest, CareRequestStatus } from '../types';
+import type { RequestActor, RequestInput } from './requests';
+export type { RequestActor, RequestInput } from './requests';
 
 export type { StaffProfileUpdate } from './staffProfile';
 
@@ -117,6 +119,16 @@ export interface DataService {
   changeCoverEnd(orgId: string, absenceId: string, change: CoverChange): Promise<void>;
   /** Task 16a (admin): the organisation's absences. */
   listAbsences(orgId: string): Promise<StaffAbsence[]>;
+  /** Task 14b (care team or linked patient): requests and actions on a patient file. */
+  listRequests(orgId: string, patientId: string): Promise<CareRequest[]>;
+  /** Task 14b (care team): create; the creator owns it. */
+  createRequest(orgId: string, patientId: string, owner: RequestActor, input: RequestInput): Promise<string>;
+  /** Task 14b (owner): change the wording or due date. */
+  updateRequest(orgId: string, patientId: string, requestId: string, input: RequestInput): Promise<void>;
+  /** Task 14b: team marks done or reopens; patient marks an "asking you" item done. */
+  setRequestStatus(orgId: string, patientId: string, requestId: string, status: CareRequestStatus, actor: RequestActor): Promise<void>;
+  /** Task 14b (patient): clear the New marker. */
+  markRequestsSeen(orgId: string, patientId: string, requestIds: string[]): Promise<void>;
   /** Task 16b (admin): what moving every patient from one person to another would do. */
   previewReassign(orgId: string, fromUid: string, toUid: string): Promise<ReassignPreview>;
   /** Task 16b (admin): permanent move; ends cover around the old person. */

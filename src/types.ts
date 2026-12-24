@@ -187,3 +187,27 @@ export interface MentionNotice {
   createdAt: string;
   read: boolean;
 }
+
+/** Task 14b: something a team member is asking of the patient, or doing for them. */
+export type CareRequestKind = 'asking' | 'doing';
+export type CareRequestStatus = 'open' | 'done';
+
+export interface CareRequest {
+  id: string;
+  kind: CareRequestKind;
+  title: string;
+  details?: string;
+  /** YYYY-MM-DD */
+  dueDate?: string;
+  status: CareRequestStatus;
+  ownerId: string;
+  ownerName: string;
+  ownerRole: UserRole;
+  createdAt: string;
+  updatedAt: string;
+  doneAt?: string;
+  doneBy?: string;
+  doneByName?: string;
+  /** false until the patient has seen the latest change. */
+  patientSeen: boolean;
+}

@@ -17,7 +17,8 @@ import type {
   NewPatientInput,
   AdminWorkQueue,
 } from './types';
-import type { IdType, PatientInvite, CareMessage, MentionNotice, StaffAbsence } from '../types';
+import type { IdType, PatientInvite, CareMessage, MentionNotice, StaffAbsence, CareRequest, CareRequestStatus } from '../types';
+import { RequestError, validateRequest, type RequestActor, type RequestInput } from './requests';
 import { MessageError, mentionNoticeId, validateMessage, type PostMessageInput } from './messages';
 import { PatientInviteError, normalizeInviteEmail, validateInviteEmail } from './patientInvites';
 import {
@@ -67,6 +68,7 @@ export class MockDataService implements DataService {
   private invites = new Map<string, PatientInvite>();
   // Task 14a: messages and per-user mention notices
   private messages: { orgId: string; patientId: string; record: CareMessage }[] = [];
+  private requests: { orgId: string; patientId: string; record: CareRequest }[] = [];
   private mentions = new Map<string, MentionNotice[]>();
 
   constructor() {
@@ -93,6 +95,7 @@ export class MockDataService implements DataService {
     this.invites.clear();
     this.absences = [];
     this.messages = [];
+    this.requests = [];
     this.mentions.clear();
     for (const org of CANONICAL_SEED.organizations) {
       this.orgNames.set(org.id, org.data.name);
@@ -221,6 +224,21 @@ export class MockDataService implements DataService {
       for (const uid of m.mentions ?? []) {
         this.addMention(uid, m.orgId, m.patientId, m.id, m.authorId, m.authorName, m.body, createdAt);
       }
+    }
+
+    // Task 14b: demo requests and actions
+    for (const r of CANONICAL_SEED.requests) {
+      const createdAt = new Date(now - r.offsetMs).toISOString();
+      const due = r.dueInDays === undefined ? undefined : new Date(now + r.dueInDays * 864e5).toLocaleDateString('en-CA');
+      this.requests.push({
+        orgId: r.orgId,
+        patientId: r.patientId,
+        record: {
+          id: r.id, kind: r.kind, title: r.title, ...(r.details ? { details: r.details } : {}), ...(due ? { dueDate: due } : {}),
+          status: r.status, ownerId: r.ownerId, ownerName: r.ownerName, ownerRole: r.ownerRole,
+          createdAt, updatedAt: createdAt, patientSeen: r.patientSeen,
+        },
+      });
     }
 
     // 8. Clinical Notes
@@ -856,6 +874,59 @@ export class MockDataService implements DataService {
       if (fromEntry) fromEntry.record = { ...fromEntry.record, status: 'removed', removedAt: new Date().toISOString() };
     }
     return { moved: all.length, coversEnded: preview.coversToEnd.length };
+  }
+
+  // ---- Task 14b: requests and actions (same outcomes as requests.ts; rules are proven in test/requests.test.ts) ----
+
+  private findRequest(orgId: string, patientId: string, requestId: string) {
+    const item = this.requests.find((r) => r.orgId === orgId && r.patientId === patientId && r.record.id === requestId);
+    if (!item) throw new RequestError('Item not found.');
+    return item;
+  }
+
+  async listRequests(orgId: string, patientId: string): Promise<CareRequest[]> {
+    return this.requests
+      .filter((r) => r.orgId === orgId && r.patientId === patientId)
+      .map((r) => ({ ...r.record }))
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  async createRequest(orgId: string, patientId: string, owner: RequestActor, input: RequestInput): Promise<string> {
+    const valid = validateRequest(input);
+    const now = new Date().toISOString();
+    const id = `req_${this.requests.length + 1}_${Date.now()}`;
+    this.requests.push({
+      orgId,
+      patientId,
+      record: { id, ...valid, status: 'open', ownerId: owner.uid, ownerName: owner.displayName, ownerRole: owner.role, createdAt: now, updatedAt: now, patientSeen: false },
+    });
+    return id;
+  }
+
+  async updateRequest(orgId: string, patientId: string, requestId: string, input: RequestInput): Promise<void> {
+    const item = this.findRequest(orgId, patientId, requestId);
+    const valid = validateRequest(input);
+    const { details: _d, dueDate: _due, ...rest } = item.record;
+    void _d; void _due;
+    item.record = { ...rest, title: valid.title, ...(valid.details ? { details: valid.details } : {}), ...(valid.dueDate ? { dueDate: valid.dueDate } : {}), updatedAt: new Date().toISOString(), patientSeen: false };
+  }
+
+  async setRequestStatus(orgId: string, patientId: string, requestId: string, status: CareRequestStatus, actor: RequestActor): Promise<void> {
+    const item = this.findRequest(orgId, patientId, requestId);
+    const isPatient = actor.role === 'patient';
+    if (isPatient && (status !== 'done' || item.record.kind !== 'asking')) throw new RequestError('Ask your care team if this needs doing again.');
+    const now = new Date().toISOString();
+    if (status === 'done') {
+      item.record = { ...item.record, status: 'done', doneAt: now, doneBy: actor.uid, doneByName: actor.displayName, patientSeen: isPatient, ...(isPatient ? {} : { updatedAt: now }) };
+    } else {
+      const { doneAt: _a, doneBy: _b, doneByName: _c, ...rest } = item.record;
+      void _a; void _b; void _c;
+      item.record = { ...rest, status: 'open', updatedAt: now, patientSeen: false };
+    }
+  }
+
+  async markRequestsSeen(orgId: string, patientId: string, requestIds: string[]): Promise<void> {
+    for (const id of requestIds) this.findRequest(orgId, patientId, id).record.patientSeen = true;
   }
 
   async listOrganizations(): Promise<OrganizationSummary[]> {

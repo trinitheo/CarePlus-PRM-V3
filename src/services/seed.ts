@@ -122,6 +122,24 @@ export interface MessageSeedItem {
   mentions?: string[];
 }
 
+/** Task 14b: demo requests and actions on a patient file. */
+export interface RequestSeedItem {
+  id: string;
+  orgId: string;
+  patientId: string;
+  kind: 'asking' | 'doing';
+  title: string;
+  details?: string;
+  /** Due date as days from today (negative = past). */
+  dueInDays?: number;
+  status: 'open' | 'done';
+  ownerId: string;
+  ownerName: string;
+  ownerRole: 'clinician' | 'nurse';
+  offsetMs: number;
+  patientSeen: boolean;
+}
+
 export interface CanonicalSeedData {
   organizations: SeedEntry<OrganizationSeedData>[];
   firstAdmins: SeedEntry<StaffUserSeedData>[];
@@ -134,6 +152,7 @@ export interface CanonicalSeedData {
   notes: ClinicalNoteSeedItem[];
   prescriptions: ClinicalPrescriptionSeedItem[];
   messages: MessageSeedItem[];
+  requests: RequestSeedItem[];
 }
 
 export const CANONICAL_SEED: CanonicalSeedData = {
@@ -737,6 +756,50 @@ export const CANONICAL_SEED: CanonicalSeedData = {
       authorRole: 'nurse',
       body: 'Spoke with Alice at 3pm. Swelling is improving; no redness. We will review at her next visit.',
       offsetMs: 20 * 3600 * 1000,
+    },
+  ],
+  requests: [
+    {
+      id: 'req_alice_1',
+      orgId: 'clinic_a',
+      patientId: 'patient_A',
+      kind: 'asking',
+      title: 'Book a blood test',
+      details: 'Full blood count and kidney function. Book at the front desk or online.',
+      dueInDays: 3,
+      status: 'open',
+      ownerId: 'dr_smith',
+      ownerName: 'Dr. Sarah Smith',
+      ownerRole: 'clinician',
+      offsetMs: 2 * 3600 * 1000,
+      patientSeen: false,
+    },
+    {
+      id: 'req_alice_2',
+      orgId: 'clinic_a',
+      patientId: 'patient_A',
+      kind: 'asking',
+      title: 'Keep a daily note of the swelling',
+      dueInDays: -1,
+      status: 'open',
+      ownerId: 'nurse_amy',
+      ownerName: 'Nurse Amy Adams',
+      ownerRole: 'nurse',
+      offsetMs: 30 * 3600 * 1000,
+      patientSeen: true,
+    },
+    {
+      id: 'req_alice_3',
+      orgId: 'clinic_a',
+      patientId: 'patient_A',
+      kind: 'doing',
+      title: 'Referring you to physiotherapy',
+      status: 'open',
+      ownerId: 'dr_smith',
+      ownerName: 'Dr. Sarah Smith',
+      ownerRole: 'clinician',
+      offsetMs: 26 * 3600 * 1000,
+      patientSeen: true,
     },
   ],
 };

@@ -29,7 +29,16 @@ import type {
   AdminWorkQueue,
   AdminQueueItem,
 } from './types';
-import type { IdType, PatientInvite, CareMessage, MentionNotice, StaffAbsence } from '../types';
+import type { IdType, PatientInvite, CareMessage, MentionNotice, StaffAbsence, CareRequest, CareRequestStatus } from '../types';
+import {
+  listRequests,
+  createRequest,
+  updateRequest,
+  setRequestStatus,
+  markRequestsSeen,
+  type RequestActor,
+  type RequestInput,
+} from './requests';
 import { listMessages, listMyMentions, markMentionRead, postMessage, type PostMessageInput } from './messages';
 import {
   cancelPatientInvite,
@@ -469,6 +478,26 @@ export class FirestoreDataService implements DataService {
 
   async listAbsences(orgId: string): Promise<StaffAbsence[]> {
     return listAbsences(this.db, orgId);
+  }
+
+  async listRequests(orgId: string, patientId: string): Promise<CareRequest[]> {
+    return listRequests(this.db, orgId, patientId);
+  }
+
+  async createRequest(orgId: string, patientId: string, owner: RequestActor, input: RequestInput): Promise<string> {
+    return createRequest(this.db, orgId, patientId, owner, input);
+  }
+
+  async updateRequest(orgId: string, patientId: string, requestId: string, input: RequestInput): Promise<void> {
+    return updateRequest(this.db, orgId, patientId, requestId, input);
+  }
+
+  async setRequestStatus(orgId: string, patientId: string, requestId: string, status: CareRequestStatus, actor: RequestActor): Promise<void> {
+    return setRequestStatus(this.db, orgId, patientId, requestId, status, actor);
+  }
+
+  async markRequestsSeen(orgId: string, patientId: string, requestIds: string[]): Promise<void> {
+    return markRequestsSeen(this.db, orgId, patientId, requestIds);
   }
 
   async previewReassign(orgId: string, fromUid: string, toUid: string): Promise<ReassignPreview> {

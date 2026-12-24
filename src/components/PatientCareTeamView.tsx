@@ -4,6 +4,7 @@ import type { PatientOrgCareTeam, UserRecord } from '../types';
 import { dataService } from '../services';
 import { tokens } from '../theme/tokens';
 import { MessageThread } from './messages/MessageThread';
+import { CareTeamRequests } from './CareTeamRequests';
 
 interface PatientCareTeamViewProps {
   currentUser: UserRecord;
@@ -163,6 +164,11 @@ export const PatientCareTeamView: React.FC<PatientCareTeamViewProps> = ({ curren
                     ))}
                   </div>
                 )}
+              </div>
+
+              {/* Task 14b: what each team member is asking and doing */}
+              <div className={`p-5 border-t ${tokens.borders.subtle}`}>
+                <CareTeamRequests orgId={orgTeam.orgId} patientId={orgTeam.patientId} members={orgTeam.members} currentUser={currentUser} />
               </div>
 
               {/* Task 14a: shared conversation with this clinic's care team */}
