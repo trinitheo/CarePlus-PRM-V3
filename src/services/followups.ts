@@ -106,6 +106,7 @@ function toFollowUp(id: string, d: any): FollowUp {
     updatedAt: iso(d.updatedAt) ?? '',
     ...(d.closedAt ? { closedAt: iso(d.closedAt), closedBy: d.closedBy, closedByName: d.closedByName } : {}),
     ...(d.closedByNoteId ? { closedByNoteId: d.closedByNoteId } : {}),
+    ...(d.appointmentId ? { appointmentId: d.appointmentId } : {}),
   };
 }
 
@@ -182,7 +183,7 @@ export async function bookFollowUp(db: Firestore, orgId: string, followUpId: str
 
 /** Task 17c, admin: the patient did not attend. Back to To contact; not a failed attempt. */
 export async function markDidNotAttend(db: Firestore, orgId: string, followUpId: string): Promise<void> {
-  await updateDoc(followUpRef(db, orgId, followUpId), { status: 'to_contact', bookedFor: deleteField(), updatedAt: serverTimestamp() });
+  await updateDoc(followUpRef(db, orgId, followUpId), { status: 'to_contact', bookedFor: deleteField(), appointmentId: deleteField(), updatedAt: serverTimestamp() });
 }
 
 /** Task 17c: a booked visit whose date has gone by without the follow-up closing. */

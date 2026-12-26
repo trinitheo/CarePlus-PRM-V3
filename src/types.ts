@@ -238,6 +238,8 @@ export interface FollowUp {
   closedBy?: string;
   closedByName?: string;
   closedByNoteId?: string;
+  /** Task 18a: the appointment this follow-up is booked to. */
+  appointmentId?: string;
 }
 
 export interface ContactAttempt {
@@ -246,4 +248,33 @@ export interface ContactAttempt {
   at: string;
   by: string;
   byName: string;
+}
+
+// ---- Task 18a: appointments ----
+export type AppointmentStatus = 'scheduled' | 'confirmed' | 'checked_in' | 'in_progress' | 'completed' | 'no_show' | 'cancelled';
+
+/** organizations/{orgId}/appointments/{id}: front-desk facts only, never clinical detail. */
+export interface Appointment {
+  id: string;
+  patientId: string;
+  patientName: string;
+  providerId: string;
+  providerName: string;
+  providerRole: 'clinician' | 'nurse';
+  startsAt: string;
+  endsAt: string;
+  label: FollowUpLabel;
+  otherText?: string;
+  room?: string;
+  followUpId?: string;
+  status: AppointmentStatus;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  checkedInAt?: string;
+  startedAt?: string;
+  completedAt?: string;
+  noShowAt?: string;
+  cancelledAt?: string;
+  cancelReason?: string;
 }

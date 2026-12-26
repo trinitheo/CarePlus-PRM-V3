@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, CalendarClock, CheckCircle2, ChevronRight, FilePlus2, Link2, Mail, Users } from 'lucide-react';
-import type { StaffAbsence, UserRecord } from '../../types';
+import type { Appointment, StaffAbsence, UserRecord } from '../../types';
+import { APPOINTMENT_STATUS_TEXT } from '../../services/appointments';
+import { formatTime } from './AppointmentForm';
+import { APPT_STYLE } from './AppointmentPanel';
 import { absenceCounter, absencePhase } from './StaffCoverPanel';
 import { dataService } from '../../services';
 import type { AdminQueueItem, AdminQueueInvite, AdminWorkQueue } from '../../services/types';
@@ -15,6 +18,7 @@ interface AdminTodayProps {
   onOpenTeam: (patientId: string) => void;
   onOpenInvite: (patientId: string) => void;
   onOpenCover: () => void;
+  onOpenCalendar: () => void;
 }
 
 const ENDS_SOON_MS = 2 * 24 * 60 * 60 * 1000;
@@ -112,9 +116,10 @@ const StaffAwayCard: React.FC<{ absences: StaffAbsence[]; onOpen: () => void }> 
   );
 };
 
-export const AdminToday: React.FC<AdminTodayProps> = ({ currentUser, orgId, onNewFile, onBuildTeam, onOpenTeam, onOpenInvite, onOpenCover }) => {
+export const AdminToday: React.FC<AdminTodayProps> = ({ currentUser, orgId, onNewFile, onBuildTeam, onOpenTeam, onOpenInvite, onOpenCover, onOpenCalendar }) => {
   const [queue, setQueue] = useState<AdminWorkQueue | null>(null);
   const [away, setAway] = useState<StaffAbsence[]>([]);
+  const [appts, setAppts] = useState<Appointment[]>([]);
   const [error, setError] = useState<string | null>(null);
   const now = new Date();
 
@@ -124,6 +129,11 @@ export const AdminToday: React.FC<AdminTodayProps> = ({ currentUser, orgId, onNe
       .getAdminWorkQueue(orgId)
       .then((q) => live && setQueue(q))
       .catch((err) => live && setError(err instanceof Error ? err.message : 'Could not load your work queue.'));
+    const dayStart = new Date(`${now.toLocaleDateString('en-CA')}T00:00:00`);
+    dataService
+      .listOrgAppointments(orgId, dayStart, new Date(dayStart.getTime() + 864e5))
+      .then((list) => live && setAppts(list.filter((a) => a.status !== 'cancelled')))
+      .catch(() => undefined);
     dataService
       .listAbsences(orgId)
       .then((list) => live && setAway(list.filter((a) => absencePhase(a) !== 'finished')))
@@ -196,6 +206,27 @@ export const AdminToday: React.FC<AdminTodayProps> = ({ currentUser, orgId, onNe
           )}
         </div>
       )}
+
+      <section aria-label="Today's appointments" className={`p-5 rounded-2xl border space-y-3 ${tokens.surfaces.card} ${tokens.borders.default}`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className={`text-xs font-bold uppercase tracking-wide ${tokens.text.muted}`}>Today's appointments ({appts.length})</h2>
+          <button type="button" onClick={onOpenCalendar} className={`min-h-[44px] px-3 rounded-lg text-sm font-semibold border cursor-pointer ${tokens.borders.default} ${tokens.surfaces.hover} ${tokens.text.title}`}>
+            Open calendar
+          </button>
+        </div>
+        {appts.length === 0 ? (
+          <p className={`text-sm ${tokens.text.muted}`}>No appointments today.</p>
+        ) : (
+          <ul className="space-y-1">
+            {appts.map((a) => (
+              <li key={a.id} className={`flex flex-wrap items-center gap-2 text-sm ${tokens.text.body}`}>
+                <span className={`font-semibold ${tokens.text.title}`}>{formatTime(a.startsAt)}</span> {a.patientName} · {a.providerName}
+                <span className={`px-2 py-0.5 rounded border text-xs font-semibold ${APPT_STYLE[a.status]}`}>{APPOINTMENT_STATUS_TEXT[a.status]}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <FollowUpList orgId={orgId} currentUser={currentUser} noTeamPatientIds={queue?.noCareTeam.map((p) => p.patientId) ?? []} onBuildTeam={onOpenTeam} />
 

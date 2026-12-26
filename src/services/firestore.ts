@@ -40,6 +40,8 @@ import {
   type RequestInput,
 } from './requests';
 import * as fu from './followups';
+import * as ap from './appointments';
+import type { Appointment } from '../types';
 import type { FollowUp, ContactAttempt, ContactOutcome } from '../types';
 import { listMessages, listMyMentions, markMentionRead, postMessage, type PostMessageInput } from './messages';
 import {
@@ -532,6 +534,46 @@ export class FirestoreDataService implements DataService {
 
   async markDidNotAttend(orgId: string, followUpId: string): Promise<void> {
     return fu.markDidNotAttend(this.db, orgId, followUpId);
+  }
+
+  async listOrgAppointments(orgId: string, from: Date, to: Date): Promise<Appointment[]> {
+    return ap.listOrgAppointments(this.db, orgId, from, to);
+  }
+
+  async listPatientAppointments(orgId: string, patientId: string): Promise<Appointment[]> {
+    return ap.listPatientAppointments(this.db, orgId, patientId);
+  }
+
+  async bookAppointment(orgId: string, admin: ap.AppointmentActor, input: ap.BookingInput): Promise<string> {
+    return ap.bookAppointment(this.db, orgId, admin, input);
+  }
+
+  async moveAppointment(orgId: string, appointmentId: string, input: ap.MoveInput): Promise<void> {
+    return ap.moveAppointment(this.db, orgId, appointmentId, input);
+  }
+
+  async confirmAppointment(orgId: string, appointmentId: string): Promise<void> {
+    return ap.confirmAppointment(this.db, orgId, appointmentId);
+  }
+
+  async checkInAppointment(orgId: string, appointmentId: string, admin: ap.AppointmentActor): Promise<void> {
+    return ap.checkInAppointment(this.db, orgId, appointmentId, admin);
+  }
+
+  async markNoShow(orgId: string, appointmentId: string, admin: ap.AppointmentActor): Promise<void> {
+    return ap.markNoShow(this.db, orgId, appointmentId, admin);
+  }
+
+  async cancelAppointment(orgId: string, appointmentId: string, reason: string, admin: ap.AppointmentActor): Promise<void> {
+    return ap.cancelAppointment(this.db, orgId, appointmentId, reason, admin);
+  }
+
+  async startVisit(orgId: string, appointmentId: string): Promise<void> {
+    return ap.startVisit(this.db, orgId, appointmentId);
+  }
+
+  async completeVisit(orgId: string, appointmentId: string, provider: ap.AppointmentActor): Promise<void> {
+    return ap.completeVisit(this.db, orgId, appointmentId, provider);
   }
 
   async closeFollowUp(orgId: string, followUpId: string, status: 'done' | 'cancelled', actor: fu.FollowUpActor): Promise<void> {

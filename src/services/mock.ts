@@ -20,7 +20,8 @@ import type {
 import type { IdType, PatientInvite, CareMessage, MentionNotice, StaffAbsence, CareRequest, CareRequestStatus } from '../types';
 import { RequestError, validateRequest, type RequestActor, type RequestInput } from './requests';
 import { CONTACT_OUTCOMES, FollowUpError, UNREACHABLE_AFTER, validateFollowUp, type FollowUpActor, type FollowUpInput } from './followups';
-import type { FollowUp, ContactAttempt, ContactOutcome } from '../types';
+import type { FollowUp, ContactAttempt, ContactOutcome, Appointment } from '../types';
+import { AppointmentError, type AppointmentActor, type BookingInput, type MoveInput } from './appointments';
 import { MessageError, mentionNoticeId, validateMessage, type PostMessageInput } from './messages';
 import { PatientInviteError, normalizeInviteEmail, validateInviteEmail } from './patientInvites';
 import {
@@ -72,6 +73,7 @@ export class MockDataService implements DataService {
   private messages: { orgId: string; patientId: string; record: CareMessage }[] = [];
   private requests: { orgId: string; patientId: string; record: CareRequest }[] = [];
   private followups: { orgId: string; record: FollowUp; attempts: ContactAttempt[] }[] = [];
+  private appointments: { orgId: string; record: Appointment }[] = [];
   private mentions = new Map<string, MentionNotice[]>();
 
   constructor() {
@@ -100,6 +102,7 @@ export class MockDataService implements DataService {
     this.messages = [];
     this.requests = [];
     this.followups = [];
+    this.appointments = [];
     this.mentions.clear();
     for (const org of CANONICAL_SEED.organizations) {
       this.orgNames.set(org.id, org.data.name);
@@ -228,6 +231,23 @@ export class MockDataService implements DataService {
       for (const uid of m.mentions ?? []) {
         this.addMention(uid, m.orgId, m.patientId, m.id, m.authorId, m.authorName, m.body, createdAt);
       }
+    }
+
+    // Task 18a: demo appointments
+    for (const a of CANONICAL_SEED.appointments) {
+      const start = new Date(now + (a.dayOffset ?? 0) * 864e5);
+      start.setHours(a.hour, 0, 0, 0);
+      const created = new Date(now - 864e5).toISOString();
+      const { hour: _h, minutes, dayOffset: _d, orgId, ...rest } = a;
+      void _h; void _d;
+      this.appointments.push({
+        orgId,
+        record: {
+          ...rest, startsAt: start.toISOString(), endsAt: new Date(start.getTime() + minutes * 60e3).toISOString(),
+          createdBy: 'admin_1', createdAt: created, updatedAt: created,
+          ...(a.status === 'checked_in' ? { checkedInAt: new Date(now).toISOString() } : {}),
+        },
+      });
     }
 
     // Task 17a: demo follow-ups
@@ -900,6 +920,108 @@ export class MockDataService implements DataService {
     return { moved: all.length, coversEnded: preview.coversToEnd.length };
   }
 
+  // ---- Task 18a: appointments (same outcomes as appointments.ts; rules are proven in test/appointments.test.ts) ----
+
+  private findAppointment(orgId: string, id: string) {
+    const item = this.appointments.find((a) => a.orgId === orgId && a.record.id === id);
+    if (!item) throw new AppointmentError('Appointment not found.');
+    return item;
+  }
+
+  private setAppt(item: { record: Appointment }, change: Partial<Appointment>) {
+    item.record = { ...item.record, ...change, updatedAt: new Date().toISOString() };
+  }
+
+  /** The linked follow-up, if still booked to this appointment. */
+  private linkedFu(orgId: string, a: Appointment) {
+    const f = a.followUpId ? this.followups.find((x) => x.orgId === orgId && x.record.id === a.followUpId) : undefined;
+    return f && f.record.status === 'booked' && f.record.appointmentId === a.id ? f : null;
+  }
+
+  private fuBackToContact(orgId: string, a: Appointment) {
+    const f = this.linkedFu(orgId, a);
+    if (!f) return;
+    const { bookedFor: _b, appointmentId: _a, ...rest } = f.record;
+    void _b; void _a;
+    f.record = { ...rest, status: 'to_contact', updatedAt: new Date().toISOString() };
+  }
+
+  async listOrgAppointments(orgId: string, from: Date, to: Date): Promise<Appointment[]> {
+    const f = from.toISOString(); const t = to.toISOString();
+    return this.appointments.filter((a) => a.orgId === orgId && a.record.startsAt >= f && a.record.startsAt < t)
+      .map((a) => ({ ...a.record })).sort((x, y) => x.startsAt.localeCompare(y.startsAt));
+  }
+
+  async listPatientAppointments(orgId: string, patientId: string): Promise<Appointment[]> {
+    return this.appointments.filter((a) => a.orgId === orgId && a.record.patientId === patientId)
+      .map((a) => ({ ...a.record })).sort((x, y) => x.startsAt.localeCompare(y.startsAt));
+  }
+
+  async bookAppointment(orgId: string, admin: AppointmentActor, input: BookingInput): Promise<string> {
+    const reason = validateFollowUp({ label: input.label, otherText: input.otherText, dueDate: '2000-01-01' });
+    if (!(input.endsAt > input.startsAt)) throw new AppointmentError('The end must be after the start.');
+    const id = `appt_${this.appointments.length + 1}_${Date.now()}`;
+    const now = new Date().toISOString();
+    this.appointments.push({
+      orgId,
+      record: {
+        id, patientId: input.patientId, patientName: input.patientName,
+        providerId: input.provider.uid, providerName: input.provider.displayName, providerRole: input.provider.role,
+        startsAt: input.startsAt.toISOString(), endsAt: input.endsAt.toISOString(),
+        label: reason.label, ...(reason.otherText ? { otherText: reason.otherText } : {}),
+        ...(input.room?.trim() ? { room: input.room.trim() } : {}), ...(input.followUpId ? { followUpId: input.followUpId } : {}),
+        status: 'scheduled', createdBy: admin.uid, createdAt: now, updatedAt: now,
+      },
+    });
+    if (input.followUpId) this.touch(this.findFollowUp(orgId, input.followUpId), { status: 'booked', bookedFor: input.startsAt.toLocaleDateString('en-CA'), appointmentId: id });
+    return id;
+  }
+
+  async moveAppointment(orgId: string, appointmentId: string, input: MoveInput): Promise<void> {
+    const item = this.findAppointment(orgId, appointmentId);
+    if (item.record.status !== 'scheduled' && item.record.status !== 'confirmed') throw new AppointmentError('Only a scheduled or confirmed appointment can be changed.');
+    const { room: _r, ...rest } = item.record;
+    void _r;
+    item.record = {
+      ...rest, startsAt: input.startsAt.toISOString(), endsAt: input.endsAt.toISOString(), ...(input.room?.trim() ? { room: input.room.trim() } : {}),
+      providerId: input.provider.uid, providerName: input.provider.displayName, providerRole: input.provider.role, updatedAt: new Date().toISOString(),
+    };
+    const f = this.linkedFu(orgId, item.record);
+    if (f) this.touch(f, { bookedFor: input.startsAt.toLocaleDateString('en-CA') });
+  }
+
+  async confirmAppointment(orgId: string, appointmentId: string): Promise<void> {
+    this.setAppt(this.findAppointment(orgId, appointmentId), { status: 'confirmed' });
+  }
+
+  async checkInAppointment(orgId: string, appointmentId: string, _admin: AppointmentActor): Promise<void> {
+    this.setAppt(this.findAppointment(orgId, appointmentId), { status: 'checked_in', checkedInAt: new Date().toISOString() });
+  }
+
+  async markNoShow(orgId: string, appointmentId: string, _admin: AppointmentActor): Promise<void> {
+    const item = this.findAppointment(orgId, appointmentId);
+    this.setAppt(item, { status: 'no_show', noShowAt: new Date().toISOString() });
+    this.fuBackToContact(orgId, item.record);
+  }
+
+  async cancelAppointment(orgId: string, appointmentId: string, reason: string, _admin: AppointmentActor): Promise<void> {
+    if (!reason.trim()) throw new AppointmentError('Give a short reason for cancelling.');
+    const item = this.findAppointment(orgId, appointmentId);
+    this.setAppt(item, { status: 'cancelled', cancelReason: reason.trim(), cancelledAt: new Date().toISOString() });
+    this.fuBackToContact(orgId, item.record);
+  }
+
+  async startVisit(orgId: string, appointmentId: string): Promise<void> {
+    this.setAppt(this.findAppointment(orgId, appointmentId), { status: 'in_progress', startedAt: new Date().toISOString() });
+  }
+
+  async completeVisit(orgId: string, appointmentId: string, provider: AppointmentActor): Promise<void> {
+    const item = this.findAppointment(orgId, appointmentId);
+    this.setAppt(item, { status: 'completed', completedAt: new Date().toISOString() });
+    const f = this.linkedFu(orgId, item.record);
+    if (f) this.touch(f, { status: 'done', closedAt: new Date().toISOString(), closedBy: provider.uid, closedByName: provider.displayName });
+  }
+
   // ---- Task 17a: follow-ups (same outcomes as followups.ts; rules are proven in test/followups.test.ts) ----
 
   private findFollowUp(orgId: string, id: string) {
@@ -956,8 +1078,8 @@ export class MockDataService implements DataService {
   async markDidNotAttend(orgId: string, followUpId: string): Promise<void> {
     const item = this.findFollowUp(orgId, followUpId);
     if (item.record.status !== 'booked') throw new FollowUpError('Only a booked follow-up can be marked as not attended.');
-    const { bookedFor: _b, ...rest } = item.record;
-    void _b;
+    const { bookedFor: _b, appointmentId: _a, ...rest } = item.record;
+    void _b; void _a;
     item.record = { ...rest, status: 'to_contact', updatedAt: new Date().toISOString() };
   }
 

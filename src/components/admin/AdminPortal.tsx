@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertCircle, CheckCircle2, FilePlus2, LayoutDashboard, RotateCcw, ShieldAlert, UserRoundCheck, Users } from 'lucide-react';
+import { AlertCircle, CalendarDays, CheckCircle2, FilePlus2, LayoutDashboard, RotateCcw, ShieldAlert, UserRoundCheck, Users } from 'lucide-react';
 import type { IdType, PatientRecord, UserRecord } from '../../types';
 import { dataService, type PatientFileDecision } from '../../services';
 import { ID_TYPE_LABELS } from '../../services/patientMatching';
@@ -11,13 +11,14 @@ import { InvitePatientPanel } from './InvitePatientPanel';
 import { AdminToday } from './AdminToday';
 import { StaffCoverPanel } from './StaffCoverPanel';
 import { ReassignPanel } from './ReassignPanel';
+import { AdminCalendar } from './AdminCalendar';
 
 interface AdminPortalProps {
   currentUser: UserRecord;
 }
 
 type Outcome = { kind: 'created' | 'reused'; patient: PatientRecord };
-type AdminTab = 'today' | 'files' | 'teams' | 'cover';
+type AdminTab = 'today' | 'calendar' | 'files' | 'teams' | 'cover';
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : 'Something went wrong. Try again.';
@@ -114,6 +115,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ currentUser }) => {
       <button type="button" role="tab" aria-selected={tab === 'today'} onClick={() => setTab('today')} className={tabClass('today')}>
         <LayoutDashboard className="w-4 h-4" /> Today
       </button>
+      <button type="button" role="tab" aria-selected={tab === 'calendar'} onClick={() => setTab('calendar')} className={tabClass('calendar')}>
+        <CalendarDays className="w-4 h-4" /> Calendar
+      </button>
       <button type="button" role="tab" aria-selected={tab === 'files'} onClick={() => setTab('files')} className={tabClass('files')}>
         <FilePlus2 className="w-4 h-4" /> New patient file
       </button>
@@ -138,7 +142,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ currentUser }) => {
           onOpenTeam={openCareTeam}
           onOpenInvite={openInvite}
           onOpenCover={() => setTab('cover')}
+          onOpenCalendar={() => setTab('calendar')}
         />
+      </div>
+    );
+  }
+
+  if (tab === 'calendar') {
+    return (
+      <div className="space-y-6">
+        {tabs}
+        <AdminCalendar orgId={orgId} currentUser={currentUser} />
       </div>
     );
   }

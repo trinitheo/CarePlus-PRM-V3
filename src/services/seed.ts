@@ -159,6 +159,24 @@ export interface FollowUpSeedItem {
   offsetMs: number;
 }
 
+/** Task 18a: demo appointments, today unless dayOffset is set. */
+export interface AppointmentSeedItem {
+  id: string;
+  orgId: string;
+  patientId: string;
+  patientName: string;
+  providerId: string;
+  providerName: string;
+  providerRole: 'clinician' | 'nurse';
+  /** Local start hour and length in minutes. */
+  hour: number;
+  minutes: number;
+  dayOffset?: number;
+  label: 'review' | 'results' | 'medication' | 'post_procedure' | 'annual' | 'vaccination' | 'other';
+  room?: string;
+  status: 'scheduled' | 'confirmed' | 'checked_in';
+}
+
 export interface CanonicalSeedData {
   organizations: SeedEntry<OrganizationSeedData>[];
   firstAdmins: SeedEntry<StaffUserSeedData>[];
@@ -173,6 +191,7 @@ export interface CanonicalSeedData {
   messages: MessageSeedItem[];
   requests: RequestSeedItem[];
   followups: FollowUpSeedItem[];
+  appointments: AppointmentSeedItem[];
 }
 
 export const CANONICAL_SEED: CanonicalSeedData = {
@@ -821,6 +840,12 @@ export const CANONICAL_SEED: CanonicalSeedData = {
       offsetMs: 26 * 3600 * 1000,
       patientSeen: true,
     },
+  ],
+  appointments: [
+    { id: 'appt_alice', orgId: 'clinic_a', patientId: 'patient_A', patientName: 'Alice Smith', providerId: 'dr_smith', providerName: 'Dr. Sarah Smith', providerRole: 'clinician', hour: 9, minutes: 30, label: 'review', room: 'Room 1', status: 'checked_in' },
+    { id: 'appt_bob', orgId: 'clinic_a', patientId: 'patient_B', patientName: 'Bob Johnson', providerId: 'nurse_amy', providerName: 'Nurse Amy Adams', providerRole: 'nurse', hour: 10, minutes: 20, label: 'vaccination', room: 'Room 3', status: 'confirmed' },
+    { id: 'appt_bob_2', orgId: 'clinic_a', patientId: 'patient_B', patientName: 'Bob Johnson', providerId: 'dr_smith', providerName: 'Dr. Sarah Smith', providerRole: 'clinician', hour: 11, minutes: 30, label: 'results', status: 'scheduled' },
+    { id: 'appt_carol', orgId: 'clinic_a', patientId: 'patient_C', patientName: 'Carol White', providerId: 'dr_jones', providerName: 'Dr. Michael Jones', providerRole: 'clinician', hour: 14, minutes: 30, label: 'medication', status: 'scheduled', dayOffset: 1 },
   ],
   followups: [
     {

@@ -22,6 +22,9 @@ export type { CoverPreview, CoverPreviewPatient, StartCoverInput, CoverChange, R
 import type { CoverPreview, StartCoverInput, CoverChange, ReassignPreview } from './careTeams';
 import type { StaffAbsence, CareRequest, CareRequestStatus, FollowUp, ContactAttempt, ContactOutcome } from '../types';
 import type { FollowUpActor, FollowUpInput } from './followups';
+import type { AppointmentActor, BookingInput, MoveInput } from './appointments';
+import type { Appointment } from '../types';
+export type { AppointmentActor, BookingInput, MoveInput, AppointmentProvider } from './appointments';
 export type { FollowUpActor, FollowUpInput } from './followups';
 import type { RequestActor, RequestInput } from './requests';
 export type { RequestActor, RequestInput } from './requests';
@@ -141,6 +144,20 @@ export interface DataService {
   logContactAttempt(orgId: string, followUpId: string, outcome: ContactOutcome, admin: FollowUpActor): Promise<void>;
   bookFollowUp(orgId: string, followUpId: string, bookedFor: string): Promise<void>;
   declineFollowUp(orgId: string, followUpId: string): Promise<void>;
+  /** Task 18a (admin): the clinic's appointments starting in [from, to). */
+  listOrgAppointments(orgId: string, from: Date, to: Date): Promise<Appointment[]>;
+  /** Task 18a (care team): one patient's appointments. */
+  listPatientAppointments(orgId: string, patientId: string): Promise<Appointment[]>;
+  /** Task 18a (admin): book; from a follow-up, the follow-up is marked Booked. */
+  bookAppointment(orgId: string, admin: AppointmentActor, input: BookingInput): Promise<string>;
+  moveAppointment(orgId: string, appointmentId: string, input: MoveInput): Promise<void>;
+  confirmAppointment(orgId: string, appointmentId: string): Promise<void>;
+  checkInAppointment(orgId: string, appointmentId: string, admin: AppointmentActor): Promise<void>;
+  markNoShow(orgId: string, appointmentId: string, admin: AppointmentActor): Promise<void>;
+  cancelAppointment(orgId: string, appointmentId: string, reason: string, admin: AppointmentActor): Promise<void>;
+  /** Task 18a (the appointment's provider). */
+  startVisit(orgId: string, appointmentId: string): Promise<void>;
+  completeVisit(orgId: string, appointmentId: string, provider: AppointmentActor): Promise<void>;
   /** Task 17c (admin): no-show; back to To contact, not a failed attempt. */
   markDidNotAttend(orgId: string, followUpId: string): Promise<void>;
   /** Task 17a (care team): done or cancelled. */

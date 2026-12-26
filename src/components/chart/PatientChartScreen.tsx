@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useSearchParams, Link } from 'react-router-dom';
-import { ArrowLeft, AlertCircle, ShieldAlert, Activity, FileText, Pill, LayoutDashboard, Clock, MessageSquare, ClipboardList } from 'lucide-react';
+import { ArrowLeft, AlertCircle, ShieldAlert, Activity, FileText, Pill, LayoutDashboard, Clock, MessageSquare, ClipboardList, CalendarDays } from 'lucide-react';
 import type { PatientChartData } from '../../services/types';
 import type { UserRecord } from '../../types';
 import { dataService } from '../../services';
@@ -13,12 +13,13 @@ import { ChartVitalsTab } from './ChartVitalsTab';
 import { ChartMedsTab } from './ChartMedsTab';
 import { MessageThread } from '../messages/MessageThread';
 import { ChartRequestsTab } from './ChartRequestsTab';
+import { ChartAppointments } from './ChartAppointments';
 
 interface PatientChartScreenProps {
   currentUser: UserRecord;
 }
 
-type ChartTab = 'overview' | 'notes' | 'vitals' | 'meds' | 'messages' | 'requests';
+type ChartTab = 'overview' | 'notes' | 'vitals' | 'meds' | 'messages' | 'requests' | 'appointments';
 
 function calculateAge(dobStr?: string): string {
   if (!dobStr) return '—';
@@ -233,6 +234,7 @@ export const PatientChartScreen: React.FC<PatientChartScreenProps> = ({ currentU
             { id: 'meds', label: `Prescriptions (${chart.prescriptions.length})`, icon: Pill },
             { id: 'messages', label: 'Messages', icon: MessageSquare },
             { id: 'requests', label: 'Requests & actions', icon: ClipboardList },
+            { id: 'appointments', label: 'Appointments', icon: CalendarDays },
           ].map((tab) => {
             const Icon = tab.icon;
             const isSelected = activeTab === tab.id;
@@ -261,6 +263,9 @@ export const PatientChartScreen: React.FC<PatientChartScreenProps> = ({ currentU
         {activeTab === 'notes' && <ChartNotesTab chart={chart} />}
         {activeTab === 'vitals' && <ChartVitalsTab chart={chart} />}
         {activeTab === 'meds' && <ChartMedsTab chart={chart} />}
+        {activeTab === 'appointments' && orgId && patientId && (
+          <ChartAppointments orgId={orgId} patientId={patientId} currentUser={currentUser} />
+        )}
         {activeTab === 'requests' && orgId && patientId && (
           <ChartRequestsTab orgId={orgId} patientId={patientId} currentUser={currentUser} />
         )}

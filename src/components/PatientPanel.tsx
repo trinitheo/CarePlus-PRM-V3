@@ -6,6 +6,7 @@ import type { FollowUpStatus, UserRecord } from '../types';
 import { dataService } from '../services';
 import { tokens } from '../theme/tokens';
 import { MentionsInbox } from './messages/MentionsInbox';
+import { MyScheduleToday } from './MyScheduleToday';
 
 interface PatientPanelProps {
   currentUser: UserRecord;
@@ -53,6 +54,12 @@ export const PatientPanel: React.FC<PatientPanelProps> = ({ currentUser }) => {
     <div className="space-y-6">
       {/* Task 14a: @mentions from patient conversations */}
       <MentionsInbox uid={currentUser.uid} />
+
+      {/* Task 18a: this person's appointments today */}
+      {!loading && (
+        <MyScheduleToday orgId={orgId} currentUser={currentUser}
+          patientIds={results.flatMap((r) => (r.status === 'fulfilled' ? [r.value.patient.id] : []))} />
+      )}
 
       {/* Header Bar */}
       <div className={`p-6 rounded-xl border ${tokens.surfaces.card} ${tokens.borders.default} shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4`}>
