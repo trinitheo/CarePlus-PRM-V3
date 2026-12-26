@@ -9,6 +9,7 @@
  */
 import {
   collection,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -179,6 +180,16 @@ export async function bookFollowUp(db: Firestore, orgId: string, followUpId: str
   await updateDoc(followUpRef(db, orgId, followUpId), { status: 'booked', bookedFor, updatedAt: serverTimestamp() });
 }
 
+/** Task 17c, admin: the patient did not attend. Back to To contact; not a failed attempt. */
+export async function markDidNotAttend(db: Firestore, orgId: string, followUpId: string): Promise<void> {
+  await updateDoc(followUpRef(db, orgId, followUpId), { status: 'to_contact', bookedFor: deleteField(), updatedAt: serverTimestamp() });
+}
+
+/** Task 17c: a booked visit whose date has gone by without the follow-up closing. */
+export function isBookedDatePassed(f: Pick<FollowUp, 'status' | 'bookedFor'>, now: Date = new Date()): boolean {
+  return f.status === 'booked' && !!f.bookedFor && f.bookedFor < today(now);
+}
+
 /** Admin: the patient declined. */
 export async function declineFollowUp(db: Firestore, orgId: string, followUpId: string): Promise<void> {
   await updateDoc(followUpRef(db, orgId, followUpId), { status: 'declined', updatedAt: serverTimestamp() });
@@ -202,12 +213,24 @@ export async function changeFollowUpDate(db: Firestore, orgId: string, followUpI
 }
 
 /**
- * Sign (finalise) a draft note, and in the same save mark Done every booked
- * follow-up of this patient whose booked date is today or earlier.
- * Nothing in the app writes notes yet; this is ready for when it does.
+ * Task 17c: the booked follow-ups to offer when signing a note: booked for
+ * today or earlier. Only those booked for today start ticked.
  */
-export async function signNote(db: Firestore, orgId: string, patientId: string, noteId: string, signer: FollowUpActor, now: Date = new Date()): Promise<number> {
-  const due = (await listPatientFollowUps(db, orgId, patientId)).filter((f) => f.status === 'booked' && !!f.bookedFor && f.bookedFor <= today(now));
+export function followUpsToOfferOnSign(list: FollowUp[], now: Date = new Date()): { followUp: FollowUp; ticked: boolean }[] {
+  const t = today(now);
+  return list
+    .filter((f) => f.status === 'booked' && !!f.bookedFor && f.bookedFor <= t)
+    .map((f) => ({ followUp: f, ticked: f.bookedFor === t }));
+}
+
+/**
+ * Sign (finalise) a draft note, and in the same save mark Done the follow-ups
+ * the signer chose (see followUpsToOfferOnSign). Nothing in the app writes
+ * notes yet; this is ready for when it does.
+ */
+export async function signNote(db: Firestore, orgId: string, patientId: string, noteId: string, signer: FollowUpActor, closeFollowUpIds: string[] = []): Promise<number> {
+  const open = new Set((await listPatientFollowUps(db, orgId, patientId)).filter((f) => f.status === 'booked').map((f) => f.id));
+  const due = closeFollowUpIds.filter((id) => open.has(id)).map((id) => ({ id }));
   const batch = writeBatch(db);
   batch.update(doc(db, 'organizations', orgId, 'patients', patientId, 'notes', noteId), { status: 'final', finalisedAt: serverTimestamp() });
   for (const f of due) {

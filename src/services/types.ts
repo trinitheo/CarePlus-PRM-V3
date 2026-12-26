@@ -141,6 +141,8 @@ export interface DataService {
   logContactAttempt(orgId: string, followUpId: string, outcome: ContactOutcome, admin: FollowUpActor): Promise<void>;
   bookFollowUp(orgId: string, followUpId: string, bookedFor: string): Promise<void>;
   declineFollowUp(orgId: string, followUpId: string): Promise<void>;
+  /** Task 17c (admin): no-show; back to To contact, not a failed attempt. */
+  markDidNotAttend(orgId: string, followUpId: string): Promise<void>;
   /** Task 17a (care team): done or cancelled. */
   closeFollowUp(orgId: string, followUpId: string, status: 'done' | 'cancelled', actor: FollowUpActor): Promise<void>;
   changeFollowUpDate(orgId: string, followUpId: string, dueDate: string): Promise<void>;

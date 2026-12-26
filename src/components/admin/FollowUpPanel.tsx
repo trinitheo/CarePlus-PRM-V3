@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AlertCircle, CalendarCheck, PhoneCall, X } from 'lucide-react';
 import type { ContactAttempt, ContactOutcome, FollowUp, UserRecord } from '../../types';
 import { dataService } from '../../services';
-import { CONTACT_OUTCOMES, followUpLabelText, STATUS_TEXT, UNREACHABLE_AFTER } from '../../services/followups';
+import { CONTACT_OUTCOMES, followUpLabelText, isBookedDatePassed, STATUS_TEXT, UNREACHABLE_AFTER } from '../../services/followups';
 import { tokens } from '../../theme/tokens';
 
 interface FollowUpPanelProps {
@@ -22,6 +22,7 @@ export const FollowUpPanel: React.FC<FollowUpPanelProps> = ({ orgId, followUp: f
   const [log, setLog] = useState<ContactAttempt[]>([]);
   const [bookDate, setBookDate] = useState(f.bookedFor ?? '');
   const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState<{ text: string; action: () => Promise<void> } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const me = { uid: currentUser.uid, displayName: currentUser.displayName };
 
@@ -76,7 +77,12 @@ export const FollowUpPanel: React.FC<FollowUpPanelProps> = ({ orgId, followUp: f
           <div className="flex flex-wrap gap-2">
             {CONTACT_OUTCOMES.map((o) => (
               <button key={o.id} type="button" disabled={busy} className={secondary}
-                onClick={() => run(() => dataService.logContactAttempt(orgId, f.id, o.id as ContactOutcome, me))}>
+                onClick={() => {
+                  const action = () => dataService.logContactAttempt(orgId, f.id, o.id as ContactOutcome, me);
+                  if (o.failed && f.failedAttempts + 1 >= UNREACHABLE_AFTER) {
+                    setConfirm({ text: `This is the ${UNREACHABLE_AFTER}rd failed attempt. ${f.patientName} will be marked Unreachable and sent to the care team.`, action });
+                  } else run(action);
+                }}>
                 {o.text}
               </button>
             ))}
@@ -96,16 +102,39 @@ export const FollowUpPanel: React.FC<FollowUpPanelProps> = ({ orgId, followUp: f
             <CalendarCheck className="w-4 h-4" /> {f.status === 'booked' ? 'Move' : 'Booked'}
           </button>
           {canContact && (
-            <button type="button" disabled={busy} className={secondary} onClick={() => run(() => dataService.declineFollowUp(orgId, f.id))}>
+            <button type="button" disabled={busy} className={secondary}
+              onClick={() => setConfirm({ text: 'Mark as declined? Only the care team can reopen it.', action: () => dataService.declineFollowUp(orgId, f.id) })}>
               Patient declined
+            </button>
+          )}
+          {f.status === 'booked' && (
+            <button type="button" disabled={busy} className={secondary} onClick={() => run(() => dataService.markDidNotAttend(orgId, f.id))}>
+              Did not attend
             </button>
           )}
         </div>
       )}
 
+      {confirm && (
+        <div role="alertdialog" aria-label="Confirm" className={`p-3 rounded-lg border space-y-2 text-sm ${tokens.surfaces.muted} ${tokens.borders.default}`}>
+          <p className={`font-semibold ${tokens.text.title}`}>{confirm.text}</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={busy} className={`${btn} ${tokens.primary.base}`}
+              onClick={() => { const a = confirm.action; setConfirm(null); run(a); }}>Yes, continue</button>
+            <button type="button" disabled={busy} className={secondary} onClick={() => setConfirm(null)}>Back</button>
+          </div>
+        </div>
+      )}
+
+      {isBookedDatePassed(f) && (
+        <p className={`p-3 rounded-lg border text-sm ${tokens.status.danger}`}>
+          The booked date has passed. If the patient didn't come, mark Did not attend to contact them again.
+        </p>
+      )}
+
       {(f.status === 'unreachable' || f.status === 'declined') && (
         <p className={`p-3 rounded-lg border text-sm ${tokens.status.danger}`}>
-          {f.status === 'unreachable' ? `${UNREACHABLE_AFTER} attempts failed.` : 'The patient declined.'} The care team has been flagged and decides what happens next.
+          {f.status === 'unreachable' ? `${UNREACHABLE_AFTER} attempts failed.` : 'The patient declined.'} Shown to the care team on their dashboard. They decide what happens next.
         </p>
       )}
 

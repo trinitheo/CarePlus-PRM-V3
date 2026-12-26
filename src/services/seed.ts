@@ -837,7 +837,7 @@ export const CANONICAL_SEED: CanonicalSeedData = {
     },
     {
       id: 'fu_david', orgId: 'clinic_a', patientId: 'patient_D', patientName: 'David Brown', label: 'other', otherText: 'Dressing change',
-      dueInDays: 4, status: 'booked', attempts: ['contact_made'], bookedInDays: 3, createdBy: 'nurse_amy', createdByName: 'Nurse Amy Adams', offsetMs: 2 * 864e5,
+      dueInDays: 4, status: 'booked', attempts: ['contact_made'], bookedInDays: -1, createdBy: 'nurse_amy', createdByName: 'Nurse Amy Adams', offsetMs: 2 * 864e5,
     },
   ],
 };

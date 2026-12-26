@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, CalendarClock } from 'lucide-react';
 import type { FollowUp, FollowUpStatus, UserRecord } from '../../types';
 import { dataService } from '../../services';
-import { followUpLabelText, isFollowUpOverdue, STATUS_TEXT, today, UNREACHABLE_AFTER } from '../../services/followups';
+import { followUpLabelText, isBookedDatePassed, isFollowUpOverdue, STATUS_TEXT, today, UNREACHABLE_AFTER } from '../../services/followups';
 import { FollowUpPanel, formatDay } from './FollowUpPanel';
 import { tokens } from '../../theme/tokens';
 
@@ -24,7 +24,17 @@ const Attempts: React.FC<{ n: number }> = ({ n }) => (
 );
 
 /** Task 17a: the admin's follow-up work list, on Today. */
-export const FollowUpList: React.FC<{ orgId: string; currentUser: UserRecord }> = ({ orgId, currentUser }) => {
+interface FollowUpListProps {
+  orgId: string;
+  currentUser: UserRecord;
+  /** Task 17c: patients with no active care team; their follow-ups can't be closed until one is built. */
+  noTeamPatientIds?: string[];
+  onBuildTeam?: (patientId: string) => void;
+}
+
+const needsAction = (f: FollowUp) => isFollowUpOverdue(f) || isBookedDatePassed(f);
+
+export const FollowUpList: React.FC<FollowUpListProps> = ({ orgId, currentUser, noTeamPatientIds = [], onBuildTeam }) => {
   const [items, setItems] = useState<FollowUp[] | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
   const [openId, setOpenId] = useState<string | null>(null);
@@ -42,11 +52,11 @@ export const FollowUpList: React.FC<{ orgId: string; currentUser: UserRecord }> 
 
   const weekEnd = today(new Date(Date.now() + 7 * 864e5));
   const working = items.filter((f) => f.status === 'to_contact' || f.status === 'booked');
-  const shown = working.filter((f) => filter === 'all' || (filter === 'overdue' ? isFollowUpOverdue(f) : f.dueDate <= weekEnd));
+  const shown = working.filter((f) => filter === 'all' || (filter === 'overdue' ? needsAction(f) : f.dueDate <= weekEnd));
   const flagged = items.filter((f) => f.status === 'unreachable' || f.status === 'declined');
   const open = items.find((f) => f.id === openId) ?? null;
   const counts: Record<Filter, number> = {
-    overdue: working.filter((f) => isFollowUpOverdue(f)).length,
+    overdue: working.filter(needsAction).length,
     week: working.filter((f) => f.dueDate <= weekEnd).length,
     all: working.length,
   };
@@ -70,6 +80,17 @@ export const FollowUpList: React.FC<{ orgId: string; currentUser: UserRecord }> 
           </span>
           <Attempts n={f.failedAttempts} />
         </button>
+        {(isBookedDatePassed(f) || noTeamPatientIds.includes(f.patientId)) && (
+          <div className="px-3 pb-2 flex flex-wrap gap-2 text-xs">
+            {isBookedDatePassed(f) && <span className={`px-2 py-0.5 rounded border font-semibold ${tokens.status.danger}`}>Booked date passed</span>}
+            {noTeamPatientIds.includes(f.patientId) && (
+              <button type="button" onClick={() => onBuildTeam?.(f.patientId)}
+                className={`min-h-[44px] px-3 rounded-lg border font-semibold cursor-pointer ${tokens.status.danger}`}>
+                No care team: build one
+              </button>
+            )}
+          </div>
+        )}
       </li>
     );
   };

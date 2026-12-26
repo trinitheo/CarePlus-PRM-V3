@@ -953,6 +953,14 @@ export class MockDataService implements DataService {
     this.touch(this.findFollowUp(orgId, followUpId), { status: 'declined' });
   }
 
+  async markDidNotAttend(orgId: string, followUpId: string): Promise<void> {
+    const item = this.findFollowUp(orgId, followUpId);
+    if (item.record.status !== 'booked') throw new FollowUpError('Only a booked follow-up can be marked as not attended.');
+    const { bookedFor: _b, ...rest } = item.record;
+    void _b;
+    item.record = { ...rest, status: 'to_contact', updatedAt: new Date().toISOString() };
+  }
+
   async closeFollowUp(orgId: string, followUpId: string, status: 'done' | 'cancelled', actor: FollowUpActor): Promise<void> {
     this.touch(this.findFollowUp(orgId, followUpId), { status, closedAt: new Date().toISOString(), closedBy: actor.uid, closedByName: actor.displayName });
   }

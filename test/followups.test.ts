@@ -2,7 +2,7 @@ import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds, RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, Timestamp, updateDoc, writeBatch } from 'firebase/firestore';
+import { collection, deleteDoc, deleteField, doc, getDoc, getDocs, serverTimestamp, setDoc, Timestamp, updateDoc, writeBatch } from 'firebase/firestore';
 import {
   bookFollowUp,
   changeFollowUpDate,
@@ -14,6 +14,8 @@ import {
   listOrgFollowUps,
   listPatientFollowUps,
   logContactAttempt,
+  markDidNotAttend,
+  followUpsToOfferOnSign,
   signNote,
   today,
 } from '../src/services/followups';
@@ -150,14 +152,29 @@ describe('Task 17a: follow-ups (service + rules, Firestore emulator)', () => {
       assert.deepEqual([f.status, f.failedAttempts, f.dueDate], ['to_contact', 0, '2027-03-01']);
     });
 
-    it('signing a note closes a follow-up booked for today or earlier, and only those', async () => {
+    it('the admin marks a booked follow-up as did not attend: back to To contact, count unchanged', async () => {
+      await setStatus({ status: 'booked', bookedFor: '2026-12-20', failedAttempts: 1, attemptCount: 2 });
+      await assertSucceeds(markDidNotAttend(as('admin_1'), 'clinic_a', 'f1'));
+      const f = await raw(FU);
+      assert.deepEqual([f.status, f.failedAttempts, f.attemptCount, 'bookedFor' in f], ['to_contact', 1, 2, false]);
+      await assertSucceeds(logContactAttempt(as('admin_1'), 'clinic_a', 'f1', 'no_answer', ME.admin_1)); // can be worked again
+    });
+
+    it('signing offers booked follow-ups up to today, ticking only today\'s', async () => {
+      const mk = (id: string, bookedFor: string, status = 'booked') => ({ id, bookedFor, status } as any);
+      const now = new Date('2027-01-12T10:00:00');
+      const offer = followUpsToOfferOnSign([mk('a', '2027-01-12'), mk('b', '2027-01-05'), mk('c', '2027-01-20'), mk('d', '2027-01-12', 'to_contact')], now);
+      assert.deepEqual(offer.map((o) => [o.followUp.id, o.ticked]), [['a', true], ['b', false]]);
+    });
+
+    it('signing a note closes only the follow-ups the signer chose', async () => {
       await setStatus({ status: 'booked', bookedFor: today(new Date(Date.now() - DAY)) });
       await testEnv.withSecurityRulesDisabled(async (ctx) => {
         const db = ctx.firestore();
         await setDoc(doc(db, `${A}/followups/f2`), { ...(await getDoc(doc(db, FU))).data(), bookedFor: today(new Date(Date.now() + 7 * DAY)) });
         await setDoc(doc(db, `${A}/patients/p1/notes/n1`), { authorId: 'dr_smith', body: 'Seen today.', status: 'draft', createdAt: Timestamp.now() });
       });
-      const closed = await assertSucceeds(signNote(as('dr_smith'), 'clinic_a', 'p1', 'n1', ME.dr_smith));
+      const closed = await assertSucceeds(signNote(as('dr_smith'), 'clinic_a', 'p1', 'n1', ME.dr_smith, ['f1']));
       assert.equal(closed, 1);
       assert.equal((await raw(`${A}/patients/p1/notes/n1`)).status, 'final');
       const f1 = await raw(FU);
@@ -222,6 +239,27 @@ describe('Task 17a: follow-ups (service + rules, Firestore emulator)', () => {
     it('the service refuses a missing or long "Other" before writing', async () => {
       await assert.rejects(createFollowUp(as('dr_smith'), 'clinic_a', 'p1', 'Alice Test', ME.dr_smith, { label: 'other', otherText: ' ', dueDate: '2027-01-01' }), FollowUpError);
       await assert.rejects(createFollowUp(as('dr_smith'), 'clinic_a', 'p1', 'Alice Test', ME.dr_smith, { label: 'other', otherText: 'x'.repeat(41), dueDate: '2027-01-01' }), FollowUpError);
+    });
+
+    it('did not attend: only the clinic admin, only from Booked, and the booked date must go', async () => {
+      await setStatus({ status: 'booked', bookedFor: '2026-12-20' });
+      await assertFails(markDidNotAttend(as('dr_smith'), 'clinic_a', 'f1'));
+      await assertFails(markDidNotAttend(as('admin_b'), 'clinic_a', 'f1'));
+      await assertFails(updateDoc(doc(as('admin_1'), FU), { status: 'to_contact', updatedAt: serverTimestamp() })); // keeps bookedFor
+      await assertFails(updateDoc(doc(as('admin_1'), FU), { status: 'unreachable', bookedFor: deleteField(), updatedAt: serverTimestamp() }));
+      for (const status of ['to_contact', 'done', 'unreachable']) {
+        await setStatus({ status });
+        await assertFails(markDidNotAttend(as('admin_1'), 'clinic_a', 'f1'));
+      }
+    });
+
+    it('signing with nothing chosen signs the note and closes nothing', async () => {
+      await setStatus({ status: 'booked', bookedFor: today() });
+      await testEnv.withSecurityRulesDisabled(async (ctx) =>
+        setDoc(doc(ctx.firestore(), `${A}/patients/p1/notes/n2`), { authorId: 'dr_smith', body: 'Phone call.', status: 'draft', createdAt: Timestamp.now() }));
+      assert.equal(await signNote(as('dr_smith'), 'clinic_a', 'p1', 'n2', ME.dr_smith), 0);
+      assert.equal((await raw(`${A}/patients/p1/notes/n2`)).status, 'final');
+      assert.equal((await raw(FU)).status, 'booked');
     });
 
     it('the admin cannot mark Done, cancel or change the date', async () => {

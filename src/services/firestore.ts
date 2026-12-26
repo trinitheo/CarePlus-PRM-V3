@@ -530,6 +530,10 @@ export class FirestoreDataService implements DataService {
     return fu.declineFollowUp(this.db, orgId, followUpId);
   }
 
+  async markDidNotAttend(orgId: string, followUpId: string): Promise<void> {
+    return fu.markDidNotAttend(this.db, orgId, followUpId);
+  }
+
   async closeFollowUp(orgId: string, followUpId: string, status: 'done' | 'cancelled', actor: fu.FollowUpActor): Promise<void> {
     return fu.closeFollowUp(this.db, orgId, followUpId, status, actor);
   }

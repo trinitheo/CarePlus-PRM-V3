@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Users, AlertCircle, FileText, RefreshCw, UserCheck, ChevronRight } from 'lucide-react';
+import { Users, AlertCircle, FileText, RefreshCw, UserCheck, ChevronRight, CalendarClock } from 'lucide-react';
 import type { PatientLoadResult } from '../services/types';
-import type { UserRecord } from '../types';
+import type { FollowUpStatus, UserRecord } from '../types';
 import { dataService } from '../services';
 import { tokens } from '../theme/tokens';
 import { MentionsInbox } from './messages/MentionsInbox';
@@ -16,6 +16,8 @@ export const PatientPanel: React.FC<PatientPanelProps> = ({ currentUser }) => {
   const [results, setResults] = useState<PatientLoadResult[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  /** Task 17c: patients whose follow-up needs a decision from the team. */
+  const [flags, setFlags] = useState<Record<string, FollowUpStatus>>({});
 
   // Use the signed-in staff member's orgId
   const orgId = (currentUser as any).orgId || 'clinic_a';
@@ -26,6 +28,13 @@ export const PatientPanel: React.FC<PatientPanelProps> = ({ currentUser }) => {
     try {
       const data = await dataService.getStaffPatients(orgId, currentUser.uid);
       setResults(data);
+      const ids = data.flatMap((r) => (r.status === 'fulfilled' ? [r.value.patient.id] : []));
+      const found = await Promise.all(ids.map((id) => dataService.listPatientFollowUps(orgId, id).catch(() => [])));
+      const next: Record<string, FollowUpStatus> = {};
+      found.flat().forEach((f) => {
+        if (f.status === 'unreachable' || f.status === 'declined') next[f.patientId] = f.status;
+      });
+      setFlags(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load assigned patients');
     } finally {
@@ -103,6 +112,12 @@ export const PatientPanel: React.FC<PatientPanelProps> = ({ currentUser }) => {
               {/* Table Summary Meta */}
               <div className={`px-6 py-3 border-b flex items-center justify-between text-xs ${tokens.surfaces.muted} ${tokens.borders.subtle} ${tokens.text.muted}`}>
                 <span>Total Active Assignments: {results.length}</span>
+                {Object.keys(flags).length > 0 && (
+                  <span className="text-status-danger-text font-medium flex items-center gap-1">
+                    <CalendarClock className="w-3.5 h-3.5" />
+                    {Object.keys(flags).length} {Object.keys(flags).length === 1 ? 'patient needs' : 'patients need'} a follow-up decision
+                  </span>
+                )}
                 {rejectedCount > 0 && (
                   <span className="text-status-danger-text font-medium flex items-center gap-1">
                     <AlertCircle className="w-3.5 h-3.5" /> {rejectedCount} record(s) failed to load
@@ -169,6 +184,11 @@ export const PatientPanel: React.FC<PatientPanelProps> = ({ currentUser }) => {
                                   {patient.firstName} {patient.lastName}
                                 </span>
                                 <div className={`text-xs ${tokens.text.muted}`}>{patient.email}</div>
+                                {flags[patient.id] && (
+                                  <span className={`inline-block mt-1 px-2 py-0.5 rounded border text-xs font-semibold ${tokens.status.danger}`}>
+                                    Follow-up: {flags[patient.id] === 'unreachable' ? 'unreachable' : 'declined'}
+                                  </span>
+                                )}
                               </div>
                             </div>
                           </td>

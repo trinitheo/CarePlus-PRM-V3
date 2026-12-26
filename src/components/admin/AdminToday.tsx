@@ -197,7 +197,7 @@ export const AdminToday: React.FC<AdminTodayProps> = ({ currentUser, orgId, onNe
         </div>
       )}
 
-      <FollowUpList orgId={orgId} currentUser={currentUser} />
+      <FollowUpList orgId={orgId} currentUser={currentUser} noTeamPatientIds={queue?.noCareTeam.map((p) => p.patientId) ?? []} onBuildTeam={onOpenTeam} />
 
       {away.length > 0 && <StaffAwayCard absences={away} onOpen={onOpenCover} />}
     </div>

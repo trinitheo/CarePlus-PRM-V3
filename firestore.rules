@@ -645,6 +645,13 @@ service cloud.firestore {
              resource.data.status == 'to_contact' &&
              onlyChanges(['status', 'updatedAt']) &&
              request.resource.data.status == 'declined') ||
+            // Task 17c, admin: did not attend. Back to To contact; the booked
+            // date goes; the failed count stays (not a failed attempt).
+            (isOrgAdmin(orgId) &&
+             resource.data.status == 'booked' &&
+             onlyChanges(['status', 'bookedFor', 'updatedAt']) &&
+             request.resource.data.status == 'to_contact' &&
+             !('bookedFor' in request.resource.data)) ||
             // Care team: done (by hand, or when signing a note of their own), or cancelled.
             (isActiveCareTeamMember(orgId, resource.data.patientId) &&
              resource.data.status in ['to_contact', 'booked', 'unreachable', 'declined'] &&

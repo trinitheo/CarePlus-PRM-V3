@@ -197,7 +197,7 @@ export const RULES_MATRIX_DATA: RuleMatrixRow[] = [
     nurse: 'Allowed (Care Team)',
     patient: 'Denied',
     admin: 'Allowed (Org)',
-    notes: 'Task 17a: admin logs attempts (3rd failed = Unreachable, enforced), books, records declined. Team marks Done (also when signing a note), cancels, changes the date. Admin never closes; nothing is deleted.',
+    notes: 'Task 17a: admin logs attempts (3rd failed = Unreachable, enforced), books, records declined, and (17c) marks a booked visit Did not attend. Team marks Done (also when signing a note), cancels, changes the date. Admin never closes; nothing is deleted.',
   },
   {
     collection: '/organizations/{orgId}/followups/{id}/attempts',
