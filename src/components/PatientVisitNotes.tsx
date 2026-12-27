@@ -4,6 +4,8 @@ import type { ClinicalNote } from '../types';
 import { dataService } from '../services';
 import { noteTypeOf } from '../services/notes';
 import { groupSigned, noteDate, NoteView } from './chart/NoteView';
+import { NotesSummaryPlaceholder } from './chart/NotesSummaryPlaceholder';
+import { RoleTabs, type NoteRole } from './chart/RoleTabs';
 import { tokens } from '../theme/tokens';
 
 /**
@@ -14,6 +16,7 @@ export const PatientVisitNotes: React.FC<{ orgId: string; patientId: string }> =
   const [signed, setSigned] = useState<ClinicalNote[]>([]);
   const [seen, setSeen] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<NoteRole>('clinician');
 
   const reload = useCallback(() => {
     Promise.all([dataService.listSignedNotes(orgId, patientId), dataService.listNotesSeen(orgId, patientId)])
@@ -22,9 +25,11 @@ export const PatientVisitNotes: React.FC<{ orgId: string; patientId: string }> =
   }, [orgId, patientId]);
   useEffect(() => { reload(); }, [reload]);
 
-  const groups = groupSigned(signed);
-  const unseen = (g: (typeof groups)[number]) => [g.note, ...g.corrections].filter((n) => !seen.has(n.id!));
-  const newCount = groups.filter((g) => unseen(g).length > 0).length;
+  const all = groupSigned(signed);
+  const unseen = (g: (typeof all)[number]) => [g.note, ...g.corrections].filter((n) => !seen.has(n.id!));
+  const newCount = all.filter((g) => unseen(g).length > 0).length;
+  const groups = all.filter((g) => g.note.authorRole === tab);
+  const count = (r: NoteRole, onlyNew = false) => all.filter((g) => g.note.authorRole === r && (!onlyNew || unseen(g).length > 0)).length;
 
   const open = (g: (typeof groups)[number]) => {
     const ids = unseen(g).map((n) => n.id!);
@@ -39,9 +44,12 @@ export const PatientVisitNotes: React.FC<{ orgId: string; patientId: string }> =
         <FileText className="w-4 h-4" /> Visit notes
         {newCount > 0 && <span className={`px-2 py-0.5 rounded border text-xs font-semibold ${tokens.primary.subtle}`}>{newCount} new</span>}
       </h3>
-      <p className={`text-xs ${tokens.text.muted}`}>Notes your care team has signed. A signed note never changes; any correction is shown on it.</p>
+      <p className={`text-xs ${tokens.text.muted}`}>Notes your care team has signed. You always see the latest version.</p>
+      <NotesSummaryPlaceholder />
+      <RoleTabs value={tab} onChange={setTab} counts={{ clinician: count('clinician'), nurse: count('nurse') }}
+        badges={{ clinician: count('clinician', true), nurse: count('nurse', true) }} />
       {error && <p role="alert" className={`text-sm ${tokens.text.muted}`}>{error}</p>}
-      {groups.length === 0 && !error && <p className={`text-sm ${tokens.text.muted}`}>No notes yet.</p>}
+      {groups.length === 0 && !error && <p className={`text-sm ${tokens.text.muted}`}>No {tab === 'nurse' ? 'nurse' : 'clinician'} notes yet.</p>}
       <ul className="space-y-2">
         {groups.map((g) => {
           const fresh = unseen(g);
@@ -52,12 +60,12 @@ export const PatientVisitNotes: React.FC<{ orgId: string; patientId: string }> =
                 <summary className={`min-h-[44px] p-3 flex flex-wrap items-center gap-2 cursor-pointer text-sm ${tokens.text.body}`}>
                   {fresh.length > 0 && <span className={`px-2 py-0.5 rounded border text-xs font-semibold ${tokens.primary.subtle}`}>New</span>}
                   <span className={`font-semibold ${tokens.text.title}`}>
-                    {isCorrection ? `Correction to your ${noteDate(g.note.finalisedAt).split(',')[0]} note` : `${g.note.authorName} signed a ${noteTypeOf(g.note.noteType).label.toLowerCase()}${g.note.authorRole === 'nurse' ? " · Nurse's note" : ''}`}
+                    {isCorrection ? `Your ${noteDate(g.note.finalisedAt).split(',')[0]} note was updated` : `${g.note.authorName} signed a ${noteTypeOf(g.note.noteType).label.toLowerCase()}${g.note.authorRole === 'nurse' ? " · Nurse's note" : ''}`}
                   </span>
                   <span className={tokens.text.muted}>{noteDate(g.note.finalisedAt)}</span>
                 </summary>
                 <div className="p-3 pt-0">
-                  <NoteView note={g.note} corrections={g.corrections} />
+                  <NoteView group={g} audience="patient" />
                 </div>
               </details>
             </li>

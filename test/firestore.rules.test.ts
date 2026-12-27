@@ -1940,10 +1940,10 @@ describe('CarePlus v2 Firestore Security Rules', () => {
       }));
     });
 
-    // Task 19: anyone on the care team may correct a signed note (a tracked change).
-    it('ALLOW: correction by a team member other than the author', async () => {
+    // Task 19: only the original's author corrects it (a new version); others comment.
+    it('DENY: correction by someone other than the author', async () => {
       const db = testEnv.authenticatedContext('nurse_amy').firestore();
-      await assertSucceeds(setDoc(doc(db, 'organizations/clinic_a/patients/patient_A/notes/note_corr_wrong_author'), {
+      await assertFails(setDoc(doc(db, 'organizations/clinic_a/patients/patient_A/notes/note_corr_wrong_author'), {
         authorId: 'nurse_amy',
         authorName: 'Nurse Amy',
         authorRole: 'nurse',

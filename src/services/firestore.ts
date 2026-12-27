@@ -581,6 +581,10 @@ export class FirestoreDataService implements DataService {
   }
   async listNotesSeen(orgId: string, patientId: string) { return nt.listNotesSeen(this.db, orgId, patientId); }
   async markNoteSeen(orgId: string, patientId: string, noteId: string) { return nt.markNoteSeen(this.db, orgId, patientId, noteId); }
+  async listNoteComments(orgId: string, patientId: string, noteId: string) { return nt.listNoteComments(this.db, orgId, patientId, noteId); }
+  async addNoteComment(orgId: string, patientId: string, noteId: string, author: nt.NoteAuthor, text: string) {
+    return nt.addNoteComment(this.db, orgId, patientId, noteId, author, text);
+  }
 
   async startVisit(orgId: string, appointmentId: string): Promise<void> {
     return ap.startVisit(this.db, orgId, appointmentId);

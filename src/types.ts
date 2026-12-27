@@ -328,3 +328,13 @@ export interface VisitPrepNote {
   text: string;
   createdAt: string;
 }
+
+/** Task 19: a care-team comment on a signed note (never shown to the patient). */
+export interface NoteComment {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorRole: 'clinician' | 'nurse';
+  text: string;
+  createdAt: unknown;
+}

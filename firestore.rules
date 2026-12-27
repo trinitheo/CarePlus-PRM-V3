@@ -365,6 +365,8 @@ service cloud.firestore {
         // nurse's note is always labelled so). Anyone on the team may add a
         // correction: a new signed note linked to the original, which the
         // patient sees too. The admin never reads notes.
+        // Task 19 (revised): only the original's author corrects it (a new
+        // version); anyone on the team may comment. Comments are for the team.
         match /notes/{noteId} {
           function noteRef(id) {
             return /databases/$(database)/documents/organizations/$(orgId)/patients/$(patientId)/notes/$(id);
@@ -389,10 +391,11 @@ service cloud.firestore {
             validNoteSections(request.resource.data.noteType, request.resource.data.sections) &&
             request.resource.data.createdAt == request.time &&
             request.resource.data.updatedAt == request.time &&
-            // A correction: of a signed original (not of another correction), same type.
+            // A correction: by the original's author, of a signed original (not of another correction), same type.
             (!('correctsId' in request.resource.data) ||
              (request.resource.data.correctsId is string &&
               exists(noteRef(request.resource.data.correctsId)) &&
+              get(noteRef(request.resource.data.correctsId)).data.authorId == request.auth.uid &&
               get(noteRef(request.resource.data.correctsId)).data.status == 'final' &&
               !('correctsId' in get(noteRef(request.resource.data.correctsId)).data) &&
               get(noteRef(request.resource.data.correctsId)).data.noteType == request.resource.data.noteType &&
@@ -425,6 +428,27 @@ service cloud.firestore {
             isActiveCareTeamMember(orgId, patientId) &&
             resource.data.authorId == request.auth.uid &&
             resource.data.status == 'draft';
+
+          // Task 19: the care team's comments on a signed note. Never the
+          // patient or the admin; never changed or deleted.
+          match /comments/{commentId} {
+            allow read: if !isPlatformOwner() && isActiveCareTeamMember(orgId, patientId);
+
+            allow create: if !isPlatformOwner() &&
+              isActiveCareTeamMember(orgId, patientId) &&
+              request.resource.data.keys().hasOnly(['authorId', 'authorName', 'authorRole', 'text', 'createdAt']) &&
+              request.resource.data.authorId == request.auth.uid &&
+              request.resource.data.authorRole == getUserData().role &&
+              request.resource.data.authorName == getUserData().displayName &&
+              request.resource.data.text is string &&
+              request.resource.data.text.trim().size() > 0 &&
+              request.resource.data.text.size() <= 1000 &&
+              request.resource.data.createdAt == request.time &&
+              exists(noteRef(noteId)) &&
+              get(noteRef(noteId)).data.status == 'final';
+
+            allow update, delete: if false;
+          }
         }
 
         // Task 19: the patient has opened this signed note (clears "New").

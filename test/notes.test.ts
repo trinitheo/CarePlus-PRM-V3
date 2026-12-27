@@ -4,15 +4,18 @@ import { readFileSync } from 'fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds, RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import { deleteDoc, doc, getDoc, serverTimestamp, setDoc, Timestamp, updateDoc } from 'firebase/firestore';
 import {
+  addNoteComment,
   createNoteDraft,
   deleteNoteDraft,
   listMyDrafts,
+  listNoteComments,
   listNotesSeen,
   listSignedNotes,
   markNoteSeen,
   NoteError,
   saveNoteDraft,
   signNote,
+  noteVersions,
   withCorrections,
 } from '../src/services/notes';
 
@@ -47,6 +50,7 @@ describe('Task 19: clinical notes (service + rules, Firestore emulator)', () => 
       await user('dr_smith', { role: 'clinician', orgId: 'clinic_a', displayName: 'Dr. Smith' });
       await user('nurse_amy', { role: 'nurse', orgId: 'clinic_a', displayName: 'Nurse Amy' });
       await user('dr_other', { role: 'clinician', orgId: 'clinic_a', displayName: 'Dr. Other' });
+      await user('dr_jones', { role: 'clinician', orgId: 'clinic_a', displayName: 'Dr. Jones' });
       await user('dr_removed', { role: 'clinician', orgId: 'clinic_a', displayName: 'Dr. Removed' });
       await user('dr_west', { role: 'clinician', orgId: 'clinic_b', displayName: 'Dr. West' });
       await user('alice', { role: 'patient', displayName: 'Alice Test' });
@@ -57,6 +61,7 @@ describe('Task 19: clinical notes (service + rules, Firestore emulator)', () => 
         setDoc(doc(db, `${A}/care_teams/p1_${uid}`), { patientId: 'p1', userId: uid, role, displayName: uid, status, createdAt: '2026-01-01T00:00:00Z' });
       await team('dr_smith', 'clinician');
       await team('nurse_amy', 'nurse');
+      await team('dr_jones', 'clinician');
       await team('dr_removed', 'clinician', 'removed');
       const appt = (id: string, providerId: string, status: string, patientId = 'p1', followUpId?: string) => setDoc(doc(db, `${A}/appointments/${id}`), {
         patientId, patientName: 'Alice Test', providerId, providerName: providerId, providerRole: 'clinician',
@@ -130,14 +135,16 @@ describe('Task 19: clinical notes (service + rules, Firestore emulator)', () => 
       assert.equal((await raw(`${A}/appointments/ap_later`)).status, 'scheduled');
     });
 
-    it('anyone on the team corrects a signed note; the tracked change keeps the old text', async () => {
-      const id = await assertSucceeds(draft(AMY, { noteType: 'soap', sections: { subjective: 'Knee sore', assessment: 'Sprain', plan: 'Rest' }, correctsId: 'signed' }));
-      await signNote(as('nurse_amy'), 'clinic_a', 'p1', id, AMY);
-      const notes = await listSignedNotes(as('dr_smith'), 'clinic_a', 'p1');
+    it('the author corrects their signed note as a new version; earlier versions keep their text', async () => {
+      const id = await assertSucceeds(draft(SMITH, { noteType: 'soap', sections: { subjective: 'Knee sore', assessment: 'Sprain', plan: 'Rest' }, correctsId: 'signed' }));
+      await signNote(as('dr_smith'), 'clinic_a', 'p1', id, SMITH);
+      const notes = await listSignedNotes(as('nurse_amy'), 'clinic_a', 'p1');
       const original = notes.find((n) => n.id === 'signed')!;
-      const view = withCorrections(original, notes.filter((n) => n.correctsId === 'signed'));
+      const corrections = notes.filter((n) => n.correctsId === 'signed');
+      assert.deepEqual(noteVersions(original, corrections).map((n) => n.id), ['signed', id]);
+      const view = withCorrections(original, corrections);
       const a = view.find((s) => s.key === 'assessment')!;
-      assert.deepEqual([a.text, a.was[0].text, a.was[0].by, a.was[0].role], ['Sprain', 'Strain', 'Nurse Amy', 'nurse']);
+      assert.deepEqual([a.text, a.was[0].text, a.was[0].by], ['Sprain', 'Strain', 'Dr. Smith']);
       assert.equal(view.find((s) => s.key === 'subjective')!.was.length, 0);
       assert.equal((await raw(`${P1}/notes/signed`)).sections.assessment, 'Strain'); // original untouched
     });
@@ -145,6 +152,14 @@ describe('Task 19: clinical notes (service + rules, Firestore emulator)', () => 
     it('the author deletes their own unsigned draft', async () => {
       await assertSucceeds(deleteNoteDraft(as('dr_smith'), 'clinic_a', 'p1', 'draft_smith'));
       assert.equal(await raw(`${P1}/notes/draft_smith`), null);
+    });
+
+    it('anyone on the team comments on a signed note: either role, author or not', async () => {
+      for (const who of [AMY, SMITH, { uid: 'dr_jones', displayName: 'Dr. Jones', role: 'clinician' as const }]) {
+        await assertSucceeds(addNoteComment(as(who.uid), 'clinic_a', 'p1', 'signed', who, `Seen, ${who.uid}`));
+      }
+      const list = await assertSucceeds(listNoteComments(as('nurse_amy'), 'clinic_a', 'p1', 'signed'));
+      assert.deepEqual(list.map((c) => [c.authorName, c.authorRole]), [['Nurse Amy', 'nurse'], ['Dr. Smith', 'clinician'], ['Dr. Jones', 'clinician']]);
     });
 
     it('lists: the team and the patient read signed notes; the author reads their drafts', async () => {
@@ -233,14 +248,48 @@ describe('Task 19: clinical notes (service + rules, Firestore emulator)', () => 
       await assertFails(updateDoc(doc(as('dr_removed'), `${P1}/notes/d_removed`), { status: 'final', finalisedAt: serverTimestamp(), updatedAt: serverTimestamp() }));
     });
 
+    it('only the author corrects: not a nurse, not another clinician', async () => {
+      await assertFails(draft(AMY, { noteType: 'soap', sections: { plan: 'x' }, correctsId: 'signed' }));
+      await assertFails(draft({ uid: 'dr_jones', displayName: 'Dr. Jones', role: 'clinician' }, { noteType: 'soap', sections: { plan: 'x' }, correctsId: 'signed' }));
+      await assertSucceeds(draft(SMITH, { noteType: 'soap', sections: { plan: 'x' }, correctsId: 'signed' })); // control
+    });
+
     it('corrections: only of a signed original, same type, never of a correction or a draft', async () => {
-      const put = (id: string, extra: object) => setDoc(doc(as('nurse_amy'), `${P1}/notes/${id}`), base('nurse_amy', 'Nurse Amy', 'nurse', extra));
+      const put = (id: string, extra: object) => setDoc(doc(as('dr_smith'), `${P1}/notes/${id}`), base('dr_smith', 'Dr. Smith', 'clinician', extra));
       await assertFails(put('c1', { correctsId: 'draft_smith' }));
       await assertFails(put('c2', { correctsId: 'nope' }));
       await assertFails(put('c3', { correctsId: 'signed' })); // progress vs soap
-      const c = await draft(AMY, { noteType: 'soap', sections: { plan: 'Rest more' }, correctsId: 'signed' });
-      await signNote(as('nurse_amy'), 'clinic_a', 'p1', c, AMY);
+      const c = await draft(SMITH, { noteType: 'soap', sections: { plan: 'Rest more' }, correctsId: 'signed' });
+      await signNote(as('dr_smith'), 'clinic_a', 'p1', c, SMITH);
       await assertFails(put('c4', { noteType: 'soap', sections: { plan: 'x' }, correctsId: c }));
+    });
+
+    it('comments are for the team only: not the patient, admin, off-team, removed, other clinic, signed out, platform owner', async () => {
+      await addNoteComment(as('nurse_amy'), 'clinic_a', 'p1', 'signed', AMY, 'Swelling down at 2pm');
+      for (const uid of ['alice', 'bob', 'admin_1', 'dr_other', 'dr_removed', 'dr_west']) {
+        await assertFails(listNoteComments(as(uid), 'clinic_a', 'p1', 'signed'));
+      }
+      for (const db of [testEnv.unauthenticatedContext().firestore() as any, testEnv.authenticatedContext('owner', { platformOwner: true }).firestore() as any]) {
+        await assertFails(listNoteComments(db, 'clinic_a', 'p1', 'signed'));
+      }
+      await assertFails(addNoteComment(as('alice'), 'clinic_a', 'p1', 'signed', { uid: 'alice', displayName: 'Alice Test', role: 'clinician' }, 'hi'));
+      await assertFails(addNoteComment(as('admin_1'), 'clinic_a', 'p1', 'signed', { uid: 'admin_1', displayName: 'System Admin', role: 'clinician' }, 'hi'));
+      await assertFails(addNoteComment(as('dr_removed'), 'clinic_a', 'p1', 'signed', { uid: 'dr_removed', displayName: 'Dr. Removed', role: 'clinician' }, 'hi'));
+    });
+
+    it('comments: own name and role, signed notes only, 1000 characters, never changed or deleted', async () => {
+      const C = `${P1}/notes/signed/comments`;
+      const put = (id: string, extra: object) => setDoc(doc(as('nurse_amy'), `${C}/${id}`), { authorId: 'nurse_amy', authorName: 'Nurse Amy', authorRole: 'nurse', text: 'ok', createdAt: serverTimestamp(), ...extra });
+      await assertSucceeds(put('k0', {})); // control
+      await assertFails(put('k1', { authorRole: 'clinician' }));
+      await assertFails(put('k2', { authorName: 'Dr. Smith' }));
+      await assertFails(put('k3', { authorId: 'dr_smith' }));
+      await assertFails(put('k4', { text: 'x'.repeat(1001) }));
+      await assertFails(put('k5', { text: '   ' }));
+      await assertFails(put('k6', { extra: 1 }));
+      await assertFails(setDoc(doc(as('dr_smith'), `${P1}/notes/draft_smith/comments/k7`), { authorId: 'dr_smith', authorName: 'Dr. Smith', authorRole: 'clinician', text: 'x', createdAt: serverTimestamp() }));
+      await assertFails(updateDoc(doc(as('nurse_amy'), `${C}/k0`), { text: 'changed' }));
+      await assertFails(deleteDoc(doc(as('nurse_amy'), `${C}/k0`)));
     });
 
     it("a visit note must be the author's own appointment with this patient", async () => {

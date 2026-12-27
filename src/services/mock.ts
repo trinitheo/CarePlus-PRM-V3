@@ -20,9 +20,9 @@ import type {
 import type { IdType, PatientInvite, CareMessage, MentionNotice, StaffAbsence, CareRequest, CareRequestStatus } from '../types';
 import { RequestError, validateRequest, type RequestActor, type RequestInput } from './requests';
 import { CONTACT_OUTCOMES, FollowUpError, UNREACHABLE_AFTER, validateFollowUp, type FollowUpActor, type FollowUpInput } from './followups';
-import type { FollowUp, ContactAttempt, ContactOutcome, Appointment, AppointmentRequest, VisitPrepNote } from '../types';
+import type { FollowUp, ContactAttempt, ContactOutcome, Appointment, AppointmentRequest, VisitPrepNote, NoteComment } from '../types';
 import { AppointmentRequestError, MAX_NOTE, type AppointmentRequestInput } from './appointmentRequests';
-import { cleanSections, NoteError, type NewNoteInput, type NoteAuthor, type SignResult } from './notes';
+import { cleanSections, MAX_COMMENT, NoteError, type NewNoteInput, type NoteAuthor, type SignResult } from './notes';
 import { AppointmentError, type AppointmentActor, type BookingInput, type MoveInput } from './appointments';
 import { MessageError, mentionNoticeId, validateMessage, type PostMessageInput } from './messages';
 import { PatientInviteError, normalizeInviteEmail, validateInviteEmail } from './patientInvites';
@@ -1096,6 +1096,7 @@ export class MockDataService implements DataService {
   // ---- Task 19: clinical notes (same outcomes as notes.ts; rules are proven in test/notes.test.ts) ----
 
   private noteSeen = new Set<string>();
+  private noteComments: { key: string; record: NoteComment }[] = [];
 
   private findNote(orgId: string, patientId: string, id: string) {
     const item = this.notes.find((n) => n.orgId === orgId && n.patientId === patientId && n.record.id === id);
@@ -1165,6 +1166,20 @@ export class MockDataService implements DataService {
 
   async markNoteSeen(orgId: string, patientId: string, noteId: string): Promise<void> {
     this.noteSeen.add(`${orgId}/${patientId}/${noteId}`);
+  }
+
+  async listNoteComments(orgId: string, patientId: string, noteId: string): Promise<NoteComment[]> {
+    return this.noteComments.filter((c) => c.key === `${orgId}/${patientId}/${noteId}`).map((c) => ({ ...c.record }));
+  }
+
+  async addNoteComment(orgId: string, patientId: string, noteId: string, author: NoteAuthor, text: string): Promise<void> {
+    const t = text.trim();
+    if (!t || t.length > MAX_COMMENT) throw new NoteError(`Write a comment of up to ${MAX_COMMENT} characters.`);
+    const note = this.findNote(orgId, patientId, noteId);
+    if (note.record.status !== 'final') throw new NoteError('Only a signed note can have comments.');
+    this.noteComments.push({ key: `${orgId}/${patientId}/${noteId}`, record: {
+      id: `c_${this.noteComments.length + 1}`, authorId: author.uid, authorName: author.displayName, authorRole: author.role, text: t, createdAt: new Date().toISOString(),
+    } });
   }
 
   async listVisitPrep(orgId: string, patientId: string): Promise<VisitPrepNote[]> {

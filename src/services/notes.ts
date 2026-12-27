@@ -5,8 +5,9 @@
  *   A typed note with labelled sections. A private draft until its author
  *   signs it; then it never changes and the patient can read it. The author's
  *   name and role are taken from their account (the rules check them).
- *   A correction is a new note linked to the original (correctsId), by anyone
- *   on the care team, shown as a tracked change.
+ *   A correction is a new version: a new note linked to the original
+ *   (correctsId), by the original's author only.
+ * .../notes/{id}/comments/{id}: the care team's comments (not the patient's).
  * organizations/{orgId}/patients/{patientId}/note_seen/{noteId}
  *   The patient has opened a signed note (clears "New").
  */
@@ -24,7 +25,7 @@ import {
   writeBatch,
   type Firestore,
 } from 'firebase/firestore';
-import type { ClinicalNote, NoteType } from '../types';
+import type { ClinicalNote, NoteComment, NoteType } from '../types';
 
 export class NoteError extends Error {}
 
@@ -50,7 +51,7 @@ export const noteTypeOf = (t: NoteType) => NOTE_TYPES.find((n) => n.id === t) ??
 
 /** "SOAP note", or "Nurse's note · SOAP note" for a nurse author. */
 export function noteTitle(n: Pick<ClinicalNote, 'noteType' | 'authorRole' | 'correctsId'>): string {
-  const kind = n.correctsId ? `Correction · ${noteTypeOf(n.noteType).label}` : noteTypeOf(n.noteType).label;
+  const kind = n.correctsId ? `${noteTypeOf(n.noteType).label} (new version)` : noteTypeOf(n.noteType).label;
   return n.authorRole === 'nurse' ? `Nurse's note · ${kind}` : kind;
 }
 
@@ -194,4 +195,27 @@ export function ms(t: unknown): number {
   if (!t) return 0;
   if (typeof (t as any).toMillis === 'function') return (t as any).toMillis();
   return Date.parse(String(t)) || 0;
+}
+
+export const MAX_COMMENT = 1000;
+
+/** Care team: comments on a signed note, oldest first. */
+export async function listNoteComments(db: Firestore, orgId: string, patientId: string, noteId: string): Promise<NoteComment[]> {
+  const snap = await getDocs(collection(noteRef(db, orgId, patientId, noteId), 'comments'));
+  return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NoteComment, 'id'>) })).sort((a, b) => ms(a.createdAt) - ms(b.createdAt));
+}
+
+/** Care team: comment on a signed note. */
+export async function addNoteComment(db: Firestore, orgId: string, patientId: string, noteId: string, author: NoteAuthor, text: string): Promise<void> {
+  const t = text.trim();
+  if (!t) throw new NoteError('Write a comment first.');
+  if (t.length > MAX_COMMENT) throw new NoteError(`Keep comments under ${MAX_COMMENT} characters.`);
+  await setDoc(doc(collection(noteRef(db, orgId, patientId, noteId), 'comments')), {
+    authorId: author.uid, authorName: author.displayName, authorRole: author.role, text: t, createdAt: serverTimestamp(),
+  });
+}
+
+/** The versions of a note, oldest first: version 1 is the original as signed. */
+export function noteVersions(original: ClinicalNote, corrections: ClinicalNote[]): ClinicalNote[] {
+  return [original, ...[...corrections].sort((a, b) => ms(a.finalisedAt) - ms(b.finalisedAt))];
 }

@@ -2,9 +2,12 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Edit3, FilePlus2 } from 'lucide-react';
 import type { ClinicalNote, UserRecord } from '../../types';
 import { dataService } from '../../services';
-import { noteSummary, noteTitle, withCorrections } from '../../services/notes';
+import { noteSummary, noteTitle } from '../../services/notes';
 import { NoteEditor, type NoteEditorProps } from './NoteEditor';
-import { groupSigned, noteDate, NoteView } from './NoteView';
+import { currentSections, groupSigned, noteDate, NoteView } from './NoteView';
+import { NoteComments } from './NoteComments';
+import { NotesSummaryPlaceholder } from './NotesSummaryPlaceholder';
+import { RoleTabs, type NoteRole } from './RoleTabs';
 import { tokens } from '../../theme/tokens';
 
 const btn = `min-h-[44px] px-4 rounded-xl text-sm font-semibold cursor-pointer flex items-center gap-2`;
@@ -25,6 +28,7 @@ export const ChartNotesTab: React.FC<Props> = ({ orgId, patientId, currentUser, 
   const [signed, setSigned] = useState<ClinicalNote[]>([]);
   const [drafts, setDrafts] = useState<ClinicalNote[]>([]);
   const [editing, setEditing] = useState<Editing>(null);
+  const [tab, setTab] = useState<NoteRole>(currentUser.role === 'nurse' ? 'nurse' : 'clinician');
   const [error, setError] = useState<string | null>(null);
 
   const reload = useCallback(() => {
@@ -35,17 +39,18 @@ export const ChartNotesTab: React.FC<Props> = ({ orgId, patientId, currentUser, 
   useEffect(() => { reload(); }, [reload]);
 
   const changed = () => { reload(); onChanged?.(); };
-  const groups = groupSigned(signed);
-  const corrected = (g: (typeof groups)[number]) =>
-    Object.fromEntries(withCorrections(g.note, g.corrections).filter((s) => s.text).map((s) => [s.key, s.text]));
+  const all = groupSigned(signed);
+  const groups = all.filter((g) => g.note.authorRole === tab);
+  const count = (r: NoteRole) => all.filter((g) => g.note.authorRole === r).length;
 
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className={`text-sm ${tokens.text.muted}`}>Signed notes never change. The patient sees every signed note.</p>
+        <p className={`text-sm ${tokens.text.muted}`}>A signed note never changes; its author can sign a new version. The patient sees the latest version.</p>
         <button type="button" onClick={() => setEditing({})} className={`${btn} ${tokens.primary.base}`}><FilePlus2 className="w-4 h-4" /> New note</button>
       </div>
       {error && <p role="alert" className={`text-sm ${tokens.text.muted}`}>{error}</p>}
+      <NotesSummaryPlaceholder />
 
       <section aria-label="My drafts" className="space-y-3">
         <h3 className={`text-lg font-bold flex items-center gap-2 ${tokens.text.title}`}><Edit3 className="w-5 h-5" /> My drafts ({drafts.length})</h3>
@@ -67,11 +72,18 @@ export const ChartNotesTab: React.FC<Props> = ({ orgId, patientId, currentUser, 
       </section>
 
       <section aria-label="Signed notes" className="space-y-3">
-        <h3 className={`text-lg font-bold flex items-center gap-2 ${tokens.text.title}`}><CheckCircle2 className="w-5 h-5" /> Signed notes ({groups.length})</h3>
-        {groups.length === 0 && <p className={`text-sm ${tokens.text.muted}`}>No signed notes yet.</p>}
+        <h3 className={`text-lg font-bold flex items-center gap-2 ${tokens.text.title}`}><CheckCircle2 className="w-5 h-5" /> Signed notes</h3>
+        <RoleTabs value={tab} onChange={setTab} counts={{ clinician: count('clinician'), nurse: count('nurse') }} />
+        {groups.length === 0 && <p className={`text-sm ${tokens.text.muted}`}>No signed {tab === 'nurse' ? 'nurse' : 'clinician'} notes yet.</p>}
         {groups.map((g) => (
-          <NoteView key={g.note.id} note={g.note} corrections={g.corrections}
-            actions={<button type="button" className={secondary} onClick={() => setEditing({ correcting: { id: g.note.id!, noteType: g.note.noteType, sections: corrected(g) } })}>Add a correction</button>} />
+          <NoteView key={g.note.id} group={g} audience="team"
+            actions={g.note.authorId === currentUser.uid && (
+              <button type="button" className={secondary} onClick={() => setEditing({ correcting: { id: g.note.id!, noteType: g.note.noteType, sections: currentSections(g) } })}>
+                Edit (new version {g.corrections.length + 2})
+              </button>
+            )}>
+            <NoteComments orgId={orgId} patientId={patientId} noteId={g.note.id!} currentUser={currentUser} />
+          </NoteView>
         ))}
       </section>
 

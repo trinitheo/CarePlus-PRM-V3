@@ -85,7 +85,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({ orgId, patientId, curren
     onClose();
   });
 
-  const title = correcting ? 'Correct a signed note' : draft ? 'Continue draft' : appointmentId ? 'Write visit note' : 'New note';
+  const title = correcting ? 'Edit: new version' : draft ? 'Continue draft' : appointmentId ? 'Write visit note' : 'New note';
 
   return (
     <Dialog title={title} onClose={onClose} dirty={dirty} wide={!!previous}>
@@ -100,7 +100,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({ orgId, patientId, curren
               </select>
             </label>
           )}
-          {correcting && <p className={`text-xs ${tokens.text.muted}`}>Change what is wrong. The original stays as it was, with your correction shown on it.</p>}
+          {correcting && <p className={`text-xs ${tokens.text.muted}`}>Change what you need. Signing saves this as a new version; earlier versions are kept. The patient will see this version.</p>}
           {def.sections.map((s) => (
             <label key={s.key} className={`text-sm font-medium space-y-1 block ${tokens.text.body}`}>
               <span>{s.label}</span>

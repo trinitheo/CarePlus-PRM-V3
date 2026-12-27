@@ -23,7 +23,7 @@ import type { CoverPreview, StartCoverInput, CoverChange, ReassignPreview } from
 import type { StaffAbsence, CareRequest, CareRequestStatus, FollowUp, ContactAttempt, ContactOutcome } from '../types';
 import type { FollowUpActor, FollowUpInput } from './followups';
 import type { AppointmentActor, BookingInput, MoveInput } from './appointments';
-import type { Appointment, AppointmentRequest, VisitPrepNote } from '../types';
+import type { Appointment, AppointmentRequest, VisitPrepNote, NoteComment } from '../types';
 import type { NewNoteInput, NoteAuthor, SignResult } from './notes';
 export type { NewNoteInput, NoteAuthor, SignResult } from './notes';
 import type { AppointmentRequestInput } from './appointmentRequests';
@@ -180,6 +180,9 @@ export interface DataService {
   signNote(orgId: string, patientId: string, noteId: string, signer: { uid: string; displayName: string }, closeFollowUpIds?: string[]): Promise<SignResult>;
   listNotesSeen(orgId: string, patientId: string): Promise<Set<string>>;
   markNoteSeen(orgId: string, patientId: string, noteId: string): Promise<void>;
+  /** Care team only. */
+  listNoteComments(orgId: string, patientId: string, noteId: string): Promise<NoteComment[]>;
+  addNoteComment(orgId: string, patientId: string, noteId: string, author: NoteAuthor, text: string): Promise<void>;
   /** Task 18a (the appointment's provider). */
   startVisit(orgId: string, appointmentId: string): Promise<void>;
   completeVisit(orgId: string, appointmentId: string, provider: AppointmentActor): Promise<void>;
