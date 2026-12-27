@@ -80,6 +80,17 @@ service cloud.firestore {
         (!('room' in d) || (d.room is string && d.room.size() <= 40));
     }
 
+    // Task 18b: a patient-written note, up to 200 characters.
+    function shortNote(v) {
+      return v is string && v.trim().size() > 0 && v.size() <= 200;
+    }
+
+    function myUpcomingAppointment(orgId, apptId, patientId) {
+      return exists(/databases/$(database)/documents/organizations/$(orgId)/appointments/$(apptId)) &&
+        get(/databases/$(database)/documents/organizations/$(orgId)/appointments/$(apptId)).data.patientId == patientId &&
+        get(/databases/$(database)/documents/organizations/$(orgId)/appointments/$(apptId)).data.status in ['scheduled', 'confirmed'];
+    }
+
     function isDay(v) {
       return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
     }
@@ -436,6 +447,27 @@ service cloud.firestore {
         // of the patient and doing for them. Only the current care team
         // (cover only inside its dates) and the linked patient can read.
         // Nothing is deleted; owner, kind and creation date never change.
+        // Task 18b: the patient's note to the care team to help prepare for a
+        // visit. Kept in the chart: the care team and the patient read it;
+        // the admin never does. Written once with the request; never changed.
+        match /visit_prep/{prepId} {
+          allow read: if !isPlatformOwner() &&
+            (isActiveCareTeamMember(orgId, patientId) || isLinkedPatient(orgId, patientId));
+
+          allow create: if !isPlatformOwner() &&
+            isLinkedPatient(orgId, patientId) &&
+            getUserData().role == 'patient' &&
+            request.resource.data.keys().hasOnly(['text', 'createdBy', 'createdAt']) &&
+            shortNote(request.resource.data.text) &&
+            request.resource.data.createdBy == request.auth.uid &&
+            request.resource.data.createdAt == request.time &&
+            // Same id as the request it belongs to, written in the same save.
+            getAfter(/databases/$(database)/documents/organizations/$(orgId)/appointment_requests/$(prepId)).data.patientId == patientId &&
+            !exists(/databases/$(database)/documents/organizations/$(orgId)/appointment_requests/$(prepId));
+
+          allow update, delete: if false;
+        }
+
         match /requests/{requestId} {
           allow read: if !isPlatformOwner() &&
             (isActiveCareTeamMember(orgId, patientId) || isLinkedPatient(orgId, patientId));
@@ -616,7 +648,9 @@ service cloud.firestore {
       // contact log can't be changed; nothing is deleted.
       match /followups/{fuId} {
         allow read: if !isPlatformOwner() &&
-          (isOrgAdmin(orgId) || isActiveCareTeamMember(orgId, resource.data.patientId));
+          (isOrgAdmin(orgId) || isActiveCareTeamMember(orgId, resource.data.patientId) ||
+           // Task 18b: the patient sees their own follow-ups (never the contact log below).
+           isLinkedPatient(orgId, resource.data.patientId));
 
         allow create: if !isPlatformOwner() &&
           isActiveCareTeamMember(orgId, request.resource.data.patientId) &&
@@ -726,12 +760,18 @@ service cloud.firestore {
       // Nothing is deleted.
       match /appointments/{apptId} {
         allow read: if !isPlatformOwner() &&
-          (isOrgAdmin(orgId) || isActiveCareTeamMember(orgId, resource.data.patientId));
+          (isOrgAdmin(orgId) || isActiveCareTeamMember(orgId, resource.data.patientId) ||
+           // Task 18b: the patient sees their own appointments.
+           isLinkedPatient(orgId, resource.data.patientId));
 
         allow create: if !isPlatformOwner() && isOrgAdmin(orgId) &&
           request.resource.data.keys().hasAll(['patientId', 'patientName', 'providerId', 'providerName', 'providerRole', 'startsAt', 'endsAt', 'label', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
-          request.resource.data.keys().hasOnly(['patientId', 'patientName', 'providerId', 'providerName', 'providerRole', 'startsAt', 'endsAt', 'label', 'otherText', 'room', 'followUpId', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+          request.resource.data.keys().hasOnly(['patientId', 'patientName', 'providerId', 'providerName', 'providerRole', 'startsAt', 'endsAt', 'label', 'otherText', 'room', 'followUpId', 'requestId', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
           request.resource.data.status == 'scheduled' &&
+          // Task 18b: booked from a patient's request: that request is this patient's, approved to this appointment.
+          (!('requestId' in request.resource.data) ||
+           (getAfter(/databases/$(database)/documents/organizations/$(orgId)/appointment_requests/$(request.resource.data.requestId)).data.patientId == request.resource.data.patientId &&
+            getAfter(/databases/$(database)/documents/organizations/$(orgId)/appointment_requests/$(request.resource.data.requestId)).data.resultAppointmentId == apptId)) &&
           validFollowUpLabel(request.resource.data) &&
           validSlot(request.resource.data) &&
           validProvider(orgId, request.resource.data) &&
@@ -799,6 +839,80 @@ service cloud.firestore {
              onlyChanges(['status', 'completedAt', 'updatedAt']) &&
              request.resource.data.status == 'completed' &&
              request.resource.data.completedAt == request.time)
+          );
+
+        allow delete: if false;
+      }
+
+      // Task 18b: the patient asks for a new appointment, a new time, or a
+      // cancellation. The clinic's admin approves (in the same save as the
+      // booking, move or cancel) or declines with a message.
+      match /appointment_requests/{reqId} {
+        allow read: if !isPlatformOwner() &&
+          (isOrgAdmin(orgId) || isLinkedPatient(orgId, resource.data.patientId));
+
+        allow create: if !isPlatformOwner() &&
+          isLinkedPatient(orgId, request.resource.data.patientId) &&
+          getUserData().role == 'patient' &&
+          request.resource.data.keys().hasAll(['patientId', 'patientName', 'kind', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+          request.resource.data.keys().hasOnly(['patientId', 'patientName', 'kind', 'appointmentId', 'followUpId', 'label', 'otherText', 'fromDate', 'toDate', 'timeOfDay', 'schedulingNote', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+          request.resource.data.status == 'waiting' &&
+          request.resource.data.createdBy == request.auth.uid &&
+          request.resource.data.createdAt == request.time &&
+          request.resource.data.updatedAt == request.time &&
+          request.resource.data.patientName ==
+            get(/databases/$(database)/documents/organizations/$(orgId)/patients/$(request.resource.data.patientId)).data.firstName + ' ' +
+            get(/databases/$(database)/documents/organizations/$(orgId)/patients/$(request.resource.data.patientId)).data.lastName &&
+          (!('schedulingNote' in request.resource.data) || shortNote(request.resource.data.schedulingNote)) &&
+          (
+            (request.resource.data.kind == 'new' &&
+             validFollowUpLabel(request.resource.data) &&
+             !('appointmentId' in request.resource.data) &&
+             isDay(request.resource.data.fromDate) && isDay(request.resource.data.toDate) &&
+             request.resource.data.fromDate <= request.resource.data.toDate &&
+             request.resource.data.timeOfDay in ['morning', 'afternoon', 'any'] &&
+             (!('followUpId' in request.resource.data) ||
+              get(/databases/$(database)/documents/organizations/$(orgId)/followups/$(request.resource.data.followUpId)).data.patientId == request.resource.data.patientId)) ||
+            (request.resource.data.kind == 'reschedule' &&
+             !('label' in request.resource.data) && !('followUpId' in request.resource.data) &&
+             myUpcomingAppointment(orgId, request.resource.data.appointmentId, request.resource.data.patientId) &&
+             isDay(request.resource.data.fromDate) && isDay(request.resource.data.toDate) &&
+             request.resource.data.fromDate <= request.resource.data.toDate &&
+             request.resource.data.timeOfDay in ['morning', 'afternoon', 'any']) ||
+            (request.resource.data.kind == 'cancel' &&
+             !('label' in request.resource.data) && !('followUpId' in request.resource.data) &&
+             !('fromDate' in request.resource.data) && !('toDate' in request.resource.data) && !('timeOfDay' in request.resource.data) &&
+             myUpcomingAppointment(orgId, request.resource.data.appointmentId, request.resource.data.patientId))
+          );
+
+        allow update: if !isPlatformOwner() &&
+          resource.data.status == 'waiting' &&
+          request.resource.data.updatedAt == request.time &&
+          (
+            // Patient: withdraw while waiting.
+            (isLinkedPatient(orgId, resource.data.patientId) &&
+             onlyChanges(['status', 'updatedAt']) &&
+             request.resource.data.status == 'withdrawn') ||
+            // Admin: decline with a message to the patient.
+            (isOrgAdmin(orgId) &&
+             onlyChanges(['status', 'reply', 'handledBy', 'handledAt', 'updatedAt']) &&
+             request.resource.data.status == 'declined' &&
+             shortNote(request.resource.data.reply) &&
+             request.resource.data.handledBy == request.auth.uid &&
+             request.resource.data.handledAt == request.time) ||
+            // Admin: approve, in the same save as the booking, move or cancel.
+            (isOrgAdmin(orgId) &&
+             onlyChanges(['status', 'resultAppointmentId', 'handledBy', 'handledAt', 'updatedAt']) &&
+             request.resource.data.status == 'approved' &&
+             request.resource.data.handledBy == request.auth.uid &&
+             request.resource.data.handledAt == request.time &&
+             ((resource.data.kind == 'new' &&
+               getAfter(/databases/$(database)/documents/organizations/$(orgId)/appointments/$(request.resource.data.resultAppointmentId)).data.requestId == reqId) ||
+              (resource.data.kind == 'reschedule' &&
+               request.resource.data.resultAppointmentId == resource.data.appointmentId) ||
+              (resource.data.kind == 'cancel' &&
+               request.resource.data.resultAppointmentId == resource.data.appointmentId &&
+               getAfter(/databases/$(database)/documents/organizations/$(orgId)/appointments/$(resource.data.appointmentId)).data.status == 'cancelled')))
           );
 
         allow delete: if false;

@@ -60,6 +60,8 @@ export interface BookingInput {
   room?: string;
   /** Booked from this follow-up. */
   followUpId?: string;
+  /** Task 18b: approving this patient request. */
+  requestId?: string;
 }
 
 export interface MoveInput {
@@ -67,6 +69,8 @@ export interface MoveInput {
   startsAt: Date;
   endsAt: Date;
   room?: string;
+  /** Task 18b: approving this reschedule request. */
+  requestId?: string;
 }
 
 function validateSlot(startsAt: Date, endsAt: Date, room?: string): { room?: string } {
@@ -106,7 +110,7 @@ function toAppointment(id: string, d: any): Appointment {
     createdBy: d.createdBy,
     createdAt: iso(d.createdAt) ?? '',
     updatedAt: iso(d.updatedAt) ?? '',
-    ...opt('otherText'), ...opt('room'), ...opt('followUpId'), ...opt('cancelReason'),
+    ...opt('otherText'), ...opt('room'), ...opt('followUpId'), ...opt('requestId'), ...opt('cancelReason'),
     ...opt('checkedInAt'), ...opt('startedAt'), ...opt('completedAt'), ...opt('noShowAt'), ...opt('cancelledAt'),
   } as Appointment;
 }
@@ -114,6 +118,14 @@ function toAppointment(id: string, d: any): Appointment {
 const apptsOf = (db: Firestore, orgId: string) => collection(db, 'organizations', orgId, 'appointments');
 const apptRef = (db: Firestore, orgId: string, id: string) => doc(db, 'organizations', orgId, 'appointments', id);
 const fuRef = (db: Firestore, orgId: string, id: string) => doc(db, 'organizations', orgId, 'followups', id);
+const reqRef = (db: Firestore, orgId: string, id: string) => doc(db, 'organizations', orgId, 'appointment_requests', id);
+function approve(batch: WriteBatch, db: Firestore, orgId: string, requestId: string | undefined, appointmentId: string, admin: AppointmentActor) {
+  if (requestId) {
+    batch.update(reqRef(db, orgId, requestId), {
+      status: 'approved', resultAppointmentId: appointmentId, handledBy: admin.uid, handledAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+  }
+}
 const byStart = (a: Appointment, b: Appointment) => a.startsAt.localeCompare(b.startsAt);
 
 /** Admin: the clinic's appointments starting in [from, to). */
@@ -160,6 +172,7 @@ export async function bookAppointment(db: Firestore, orgId: string, admin: Appoi
     ...(reason.otherText ? { otherText: reason.otherText } : {}),
     ...slot,
     ...(input.followUpId ? { followUpId: input.followUpId } : {}),
+    ...(input.requestId ? { requestId: input.requestId } : {}),
     status: 'scheduled',
     createdBy: admin.uid,
     createdAt: serverTimestamp(),
@@ -170,12 +183,13 @@ export async function bookAppointment(db: Firestore, orgId: string, admin: Appoi
       status: 'booked', bookedFor: today(input.startsAt), appointmentId: ref.id, updatedAt: serverTimestamp(),
     });
   }
+  approve(batch, db, orgId, input.requestId, ref.id, admin);
   await batch.commit();
   return ref.id;
 }
 
 /** Admin: move, or change the room or provider. A linked follow-up's booked date moves too. */
-export async function moveAppointment(db: Firestore, orgId: string, appointmentId: string, input: MoveInput): Promise<void> {
+export async function moveAppointment(db: Firestore, orgId: string, appointmentId: string, input: MoveInput, admin?: AppointmentActor): Promise<void> {
   const a = await current(db, orgId, appointmentId);
   if (a.status !== 'scheduled' && a.status !== 'confirmed') throw new AppointmentError('Only a scheduled or confirmed appointment can be changed.');
   const slot = validateSlot(input.startsAt, input.endsAt, input.room);
@@ -191,6 +205,7 @@ export async function moveAppointment(db: Firestore, orgId: string, appointmentI
     updatedAt: serverTimestamp(),
   });
   if (fu) batch.update(fuRef(db, orgId, fu), { bookedFor: today(input.startsAt), updatedAt: serverTimestamp() });
+  if (admin) approve(batch, db, orgId, input.requestId, a.id, admin);
   await batch.commit();
 }
 
@@ -217,7 +232,7 @@ export async function markNoShow(db: Firestore, orgId: string, appointmentId: st
 }
 
 /** Admin: cancel with a reason. A linked follow-up goes back to To contact. */
-export async function cancelAppointment(db: Firestore, orgId: string, appointmentId: string, reason: string, admin: AppointmentActor): Promise<void> {
+export async function cancelAppointment(db: Firestore, orgId: string, appointmentId: string, reason: string, admin: AppointmentActor, requestId?: string): Promise<void> {
   const r = reason.trim();
   if (!r) throw new AppointmentError('Give a short reason for cancelling.');
   if (r.length > MAX_CANCEL_REASON) throw new AppointmentError(`Keep the reason under ${MAX_CANCEL_REASON} characters.`);
@@ -226,6 +241,7 @@ export async function cancelAppointment(db: Firestore, orgId: string, appointmen
   const batch = writeBatch(db);
   batch.update(apptRef(db, orgId, a.id), { status: 'cancelled', cancelReason: r, cancelledAt: serverTimestamp(), cancelledBy: admin.uid, updatedAt: serverTimestamp() });
   backToContact(batch, db, orgId, fu);
+  approve(batch, db, orgId, requestId, a.id, admin);
   await batch.commit();
 }
 

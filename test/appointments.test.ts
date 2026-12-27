@@ -163,8 +163,11 @@ describe('Task 18a: appointments (service + rules, Firestore emulator)', () => {
     for (const uid of ['dr_other', 'dr_removed', 'dr_past', 'dr_west', 'admin_b', 'alice']) {
       it(`${uid} cannot list or open appointments`, async () => {
         await assertFails(listOrgAppointments(as(uid), 'clinic_a', at(0), at(23)));
-        await assertFails(listPatientAppointments(as(uid), 'clinic_a', 'p1'));
-        await assertFails(getDoc(doc(as(uid), AP)));
+        // Task 18b: the patient now reads their own appointments (tested in appointmentRequests.test.ts).
+        if (uid !== 'alice') {
+          await assertFails(listPatientAppointments(as(uid), 'clinic_a', 'p1'));
+          await assertFails(getDoc(doc(as(uid), AP)));
+        }
       });
     }
 

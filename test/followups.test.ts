@@ -187,8 +187,11 @@ describe('Task 17a: follow-ups (service + rules, Firestore emulator)', () => {
     for (const uid of ['dr_other', 'dr_removed', 'dr_future', 'dr_past', 'dr_west', 'admin_b', 'alice', 'bob']) {
       it(`${uid} cannot list or open follow-ups or the contact log`, async () => {
         await assertFails(listOrgFollowUps(as(uid), 'clinic_a'));
-        await assertFails(listPatientFollowUps(as(uid), 'clinic_a', 'p1'));
-        await assertFails(getDoc(doc(as(uid), FU)));
+        // Task 18b: the patient now reads their own follow-ups, never the contact log.
+        if (uid !== 'alice') {
+          await assertFails(listPatientFollowUps(as(uid), 'clinic_a', 'p1'));
+          await assertFails(getDoc(doc(as(uid), FU)));
+        }
         await assertFails(listContactAttempts(as(uid), 'clinic_a', 'f1'));
       });
     }

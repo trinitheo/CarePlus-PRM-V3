@@ -267,6 +267,8 @@ export interface Appointment {
   otherText?: string;
   room?: string;
   followUpId?: string;
+  /** Task 18b: booked from this patient request. */
+  requestId?: string;
   status: AppointmentStatus;
   createdBy: string;
   createdAt: string;
@@ -277,4 +279,38 @@ export interface Appointment {
   noShowAt?: string;
   cancelledAt?: string;
   cancelReason?: string;
+}
+
+// ---- Task 18b: appointment requests from the patient ----
+export type AppointmentRequestKind = 'new' | 'reschedule' | 'cancel';
+export type AppointmentRequestStatus = 'waiting' | 'approved' | 'declined' | 'withdrawn';
+export type TimeOfDay = 'morning' | 'afternoon' | 'any';
+
+/** organizations/{orgId}/appointment_requests/{id}: front-desk facts only. */
+export interface AppointmentRequest {
+  id: string;
+  patientId: string;
+  patientName: string;
+  kind: AppointmentRequestKind;
+  appointmentId?: string;
+  followUpId?: string;
+  label?: FollowUpLabel;
+  otherText?: string;
+  fromDate?: string;
+  toDate?: string;
+  timeOfDay?: TimeOfDay;
+  /** For the front desk: scheduling needs. */
+  schedulingNote?: string;
+  status: AppointmentRequestStatus;
+  reply?: string;
+  resultAppointmentId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** patients/{patientId}/visit_prep/{requestId}: the patient's note to the care team. */
+export interface VisitPrepNote {
+  id: string;
+  text: string;
+  createdAt: string;
 }
