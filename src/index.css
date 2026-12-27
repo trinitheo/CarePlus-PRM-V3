@@ -5,6 +5,8 @@
   --color-surface-card: #ffffff;
   --color-surface-muted: #f1f5f9;
   --color-surface-hover: #f8fafc;
+  /* Task 19: behind a dialog */
+  --color-surface-overlay: rgb(15 23 42 / 0.5);
 
   --color-text-title: #0f172a;
   --color-text-body: #334155;

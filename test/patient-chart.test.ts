@@ -136,9 +136,13 @@ describe('Task 7b: Patient Chart View & Data Service Integration', () => {
       // Always create as draft first
       const draftPayload: any = {
         authorId: n.authorId,
-        body: n.body,
+        authorName: n.authorName,
+        authorRole: n.authorRole,
+        noteType: n.noteType,
+        sections: n.sections,
         status: 'draft',
-        createdAt: serverTimestamp()
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
       };
       if (n.correctsId) draftPayload.correctsId = n.correctsId;
 
@@ -148,7 +152,8 @@ describe('Task 7b: Patient Chart View & Data Service Integration', () => {
       if (n.status === 'final') {
         await assertSucceeds(updateDoc(noteDocRef, {
           status: 'final',
-          finalisedAt: serverTimestamp()
+          finalisedAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
         }));
       }
     }

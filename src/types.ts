@@ -97,15 +97,29 @@ export interface StaffAbsence {
   createdAt?: string;
 }
 
+/** Task 19: the kinds of clinical note. */
+export type NoteType = 'soap' | 'progress' | 'referral' | 'procedure' | 'intake';
+
+/** organizations/{orgId}/patients/{patientId}/notes/{id} */
 export interface ClinicalNote {
   id?: string;
   patientId?: string;
   authorId: string;
-  body: string;
+  /** From the author's account at writing time. */
+  authorName: string;
+  /** 'nurse' notes are always shown as a nurse's note. */
+  authorRole: 'clinician' | 'nurse';
+  noteType: NoteType;
+  /** Section key -> text. Only written sections are stored. */
+  sections: Record<string, string>;
   status: 'draft' | 'final';
   createdAt: Timestamp;
+  updatedAt?: Timestamp;
   finalisedAt?: Timestamp;
+  /** A correction of this signed note. */
   correctsId?: string;
+  /** A visit note for this appointment. */
+  appointmentId?: string;
 }
 
 export type VitalSource = 'clinic' | 'patient';

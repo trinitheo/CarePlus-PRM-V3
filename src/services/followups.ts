@@ -21,6 +21,7 @@ import {
   writeBatch,
   type Firestore,
 } from 'firebase/firestore';
+import { signNote as signNoteWithVisit } from './notes';
 import type { ContactAttempt, ContactOutcome, FollowUp, FollowUpLabel, FollowUpStatus, UserRecord } from '../types';
 
 export class FollowUpError extends Error {}
@@ -225,21 +226,9 @@ export function followUpsToOfferOnSign(list: FollowUp[], now: Date = new Date())
 }
 
 /**
- * Sign (finalise) a draft note, and in the same save mark Done the follow-ups
- * the signer chose (see followUpsToOfferOnSign). Nothing in the app writes
- * notes yet; this is ready for when it does.
+ * Sign a draft note, and in the same save mark Done the follow-ups the signer
+ * chose (see followUpsToOfferOnSign). Task 19: the work is in notes.ts.
  */
 export async function signNote(db: Firestore, orgId: string, patientId: string, noteId: string, signer: FollowUpActor, closeFollowUpIds: string[] = []): Promise<number> {
-  const open = new Set((await listPatientFollowUps(db, orgId, patientId)).filter((f) => f.status === 'booked').map((f) => f.id));
-  const due = closeFollowUpIds.filter((id) => open.has(id)).map((id) => ({ id }));
-  const batch = writeBatch(db);
-  batch.update(doc(db, 'organizations', orgId, 'patients', patientId, 'notes', noteId), { status: 'final', finalisedAt: serverTimestamp() });
-  for (const f of due) {
-    batch.update(followUpRef(db, orgId, f.id), {
-      status: 'done', closedAt: serverTimestamp(), closedBy: signer.uid, closedByName: signer.displayName,
-      closedByNoteId: noteId, updatedAt: serverTimestamp(),
-    });
-  }
-  await batch.commit();
-  return due.length;
+  return (await signNoteWithVisit(db, orgId, patientId, noteId, signer, closeFollowUpIds)).followUpsClosed;
 }

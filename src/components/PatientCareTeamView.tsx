@@ -6,6 +6,7 @@ import { tokens } from '../theme/tokens';
 import { MessageThread } from './messages/MessageThread';
 import { CareTeamRequests } from './CareTeamRequests';
 import { PatientAppointments } from './PatientAppointments';
+import { PatientVisitNotes } from './PatientVisitNotes';
 
 interface PatientCareTeamViewProps {
   currentUser: UserRecord;
@@ -165,6 +166,11 @@ export const PatientCareTeamView: React.FC<PatientCareTeamViewProps> = ({ curren
                     ))}
                   </div>
                 )}
+              </div>
+
+              {/* Task 19: signed notes */}
+              <div className={`p-5 border-t ${tokens.borders.subtle}`}>
+                <PatientVisitNotes orgId={orgTeam.orgId} patientId={orgTeam.patientId} />
               </div>
 
               {/* Task 18b: appointments, follow-ups and requests */}

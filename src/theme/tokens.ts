@@ -10,6 +10,7 @@ export const tokens = {
     card: 'bg-surface-card',
     muted: 'bg-surface-muted',
     hover: 'hover:bg-surface-hover',
+    overlay: 'bg-surface-overlay',
   },
   borders: {
     subtle: 'border-border-subtle',

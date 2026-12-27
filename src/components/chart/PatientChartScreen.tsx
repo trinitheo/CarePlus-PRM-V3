@@ -229,7 +229,7 @@ export const PatientChartScreen: React.FC<PatientChartScreenProps> = ({ currentU
         <div className="flex border-b border-border-subtle mt-6 -mb-2 overflow-x-auto">
           {[
             { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-            { id: 'notes', label: `Clinical Notes (${chart.finalNotes.length + chart.myDrafts.length})`, icon: FileText },
+            { id: 'notes', label: 'Notes', icon: FileText },
             { id: 'vitals', label: `Vitals (${chart.vitals.length})`, icon: Activity },
             { id: 'meds', label: `Prescriptions (${chart.prescriptions.length})`, icon: Pill },
             { id: 'messages', label: 'Messages', icon: MessageSquare },
@@ -260,7 +260,7 @@ export const PatientChartScreen: React.FC<PatientChartScreenProps> = ({ currentU
       {/* Tab Panels */}
       <div>
         {activeTab === 'overview' && <ChartOverviewTab chart={chart} />}
-        {activeTab === 'notes' && <ChartNotesTab chart={chart} />}
+        {activeTab === 'notes' && orgId && patientId && <ChartNotesTab orgId={orgId} patientId={patientId} currentUser={currentUser} />}
         {activeTab === 'vitals' && <ChartVitalsTab chart={chart} />}
         {activeTab === 'meds' && <ChartMedsTab chart={chart} />}
         {activeTab === 'appointments' && orgId && patientId && (

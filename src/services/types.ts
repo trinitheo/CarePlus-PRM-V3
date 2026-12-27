@@ -24,6 +24,8 @@ import type { StaffAbsence, CareRequest, CareRequestStatus, FollowUp, ContactAtt
 import type { FollowUpActor, FollowUpInput } from './followups';
 import type { AppointmentActor, BookingInput, MoveInput } from './appointments';
 import type { Appointment, AppointmentRequest, VisitPrepNote } from '../types';
+import type { NewNoteInput, NoteAuthor, SignResult } from './notes';
+export type { NewNoteInput, NoteAuthor, SignResult } from './notes';
 import type { AppointmentRequestInput } from './appointmentRequests';
 export type { AppointmentRequestInput } from './appointmentRequests';
 export type { AppointmentActor, BookingInput, MoveInput, AppointmentProvider } from './appointments';
@@ -167,6 +169,17 @@ export interface DataService {
   declineRequest(orgId: string, requestId: string, reply: string, adminUid: string): Promise<void>;
   /** Care team or patient only; the admin is refused. */
   listVisitPrep(orgId: string, patientId: string): Promise<VisitPrepNote[]>;
+
+  // Task 19: clinical notes
+  listSignedNotes(orgId: string, patientId: string): Promise<ClinicalNote[]>;
+  listMyDrafts(orgId: string, patientId: string, uid: string): Promise<ClinicalNote[]>;
+  createNoteDraft(orgId: string, patientId: string, author: NoteAuthor, input: NewNoteInput): Promise<string>;
+  saveNoteDraft(orgId: string, patientId: string, noteId: string, type: ClinicalNote['noteType'], sections: Record<string, string>): Promise<void>;
+  deleteNoteDraft(orgId: string, patientId: string, noteId: string): Promise<void>;
+  /** Also completes the author's own visit and closes the chosen booked follow-ups, in one save. */
+  signNote(orgId: string, patientId: string, noteId: string, signer: { uid: string; displayName: string }, closeFollowUpIds?: string[]): Promise<SignResult>;
+  listNotesSeen(orgId: string, patientId: string): Promise<Set<string>>;
+  markNoteSeen(orgId: string, patientId: string, noteId: string): Promise<void>;
   /** Task 18a (the appointment's provider). */
   startVisit(orgId: string, appointmentId: string): Promise<void>;
   completeVisit(orgId: string, appointmentId: string, provider: AppointmentActor): Promise<void>;

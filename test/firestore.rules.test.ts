@@ -254,14 +254,20 @@ describe('CarePlus v2 Firestore Security Rules', () => {
         // 4. Clinical Records on Patient A in Clinic A
         await setDoc(doc(db, 'organizations/clinic_a/patients/patient_A/notes/note_smith'), {
           authorId: 'dr_smith',
-          body: 'Initial assessment',
+          authorName: 'Dr. Smith',
+          authorRole: 'clinician',
+          noteType: 'progress',
+          sections: { note: 'Initial assessment' },
           status: 'final',
           createdAt: Timestamp.fromDate(new Date('2026-01-10T00:00:00Z')),
           finalisedAt: Timestamp.fromDate(new Date('2026-01-10T00:00:00Z'))
         });
         await setDoc(doc(db, 'organizations/clinic_a/patients/patient_A/notes/note_removed_clinician'), {
           authorId: 'dr_removed',
-          body: 'Old note from removed clinician',
+          authorName: 'Dr. Removed',
+          authorRole: 'clinician',
+          noteType: 'progress',
+          sections: { note: 'Old note from removed clinician' },
           status: 'draft',
           createdAt: Timestamp.fromDate(new Date('2026-01-05T00:00:00Z'))
         });
@@ -296,14 +302,20 @@ describe('CarePlus v2 Firestore Security Rules', () => {
         // Clinical records on Clinic B patients
         await setDoc(doc(db, 'organizations/clinic_b/patients/patient_chen_b/notes/note_chen_1'), {
           authorId: 'dr_clinic_b',
-          body: 'Note for Chen at Clinic B',
+          authorName: 'dr_clinic_b',
+          authorRole: 'clinician',
+          noteType: 'progress',
+          sections: { note: 'Note for Chen at Clinic B' },
           status: 'final',
           createdAt: Timestamp.fromDate(new Date('2026-01-11T00:00:00Z')),
           finalisedAt: Timestamp.fromDate(new Date('2026-01-11T00:00:00Z'))
         });
         await setDoc(doc(db, 'organizations/clinic_b/patients/patient_b_other/notes/note_other_1'), {
           authorId: 'dr_clinic_b',
-          body: 'Note for other patient at Clinic B',
+          authorName: 'dr_clinic_b',
+          authorRole: 'clinician',
+          noteType: 'progress',
+          sections: { note: 'Note for other patient at Clinic B' },
           status: 'final',
           createdAt: Timestamp.fromDate(new Date('2026-01-12T00:00:00Z')),
           finalisedAt: Timestamp.fromDate(new Date('2026-01-12T00:00:00Z'))
@@ -397,16 +409,21 @@ describe('CarePlus v2 Firestore Security Rules', () => {
       const db = testEnv.authenticatedContext('dr_smith').firestore();
       await assertSucceeds(setDoc(doc(db, 'organizations/clinic_a/patients/patient_A/notes/note_2'), {
         authorId: 'dr_smith',
-        body: 'Follow-up exam note',
+        authorName: 'Dr. Smith',
+        authorRole: 'clinician',
+        noteType: 'progress',
+        sections: { note: 'Follow-up exam note' },
         status: 'draft',
-        createdAt: serverTimestamp()
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
       }));
     });
 
     it('DENY: note author on active team cannot perform in-place update on note', async () => {
       const db = testEnv.authenticatedContext('dr_smith').firestore();
       await assertFails(updateDoc(doc(db, 'organizations/clinic_a/patients/patient_A/notes/note_smith'), {
-        body: 'Initial assessment - amended with vitals check'
+        sections: { note: 'Initial assessment - amended with vitals check' },
+        updatedAt: serverTimestamp()
       }));
     });
 
@@ -471,7 +488,8 @@ describe('CarePlus v2 Firestore Security Rules', () => {
     it('DENY: removed care team member updating a note they authored', async () => {
       const db = testEnv.authenticatedContext('dr_removed').firestore();
       await assertFails(updateDoc(doc(db, 'organizations/clinic_a/patients/patient_A/notes/note_removed_clinician'), {
-        body: 'Should fail'
+        sections: { note: 'Should fail' },
+        updatedAt: serverTimestamp()
       }));
     });
 
@@ -534,9 +552,13 @@ describe('CarePlus v2 Firestore Security Rules', () => {
       const db = testEnv.authenticatedContext('dr_smith').firestore();
       await assertFails(setDoc(doc(db, 'organizations/clinic_a/patients/patient_A/notes/note_fake'), {
         authorId: 'dr_jones',
-        body: 'Forged note',
+        authorName: 'Dr. Jones',
+        authorRole: 'clinician',
+        noteType: 'progress',
+        sections: { note: 'Forged note' },
         status: 'draft',
-        createdAt: serverTimestamp()
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
       }));
     });
 
@@ -808,9 +830,13 @@ describe('CarePlus v2 Firestore Security Rules', () => {
       // dr_chen_personal cannot write notes or prescriptions
       await assertFails(setDoc(doc(personalDb, 'organizations/clinic_b/patients/patient_chen_b/notes/note_fail'), {
         authorId: 'dr_chen_personal',
-        body: 'Patient writing note',
+        authorName: 'Chen Personal',
+        authorRole: 'clinician',
+        noteType: 'progress',
+        sections: { note: 'Patient writing note' },
         status: 'draft',
-        createdAt: serverTimestamp()
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
       }));
       await assertFails(setDoc(doc(personalDb, 'organizations/clinic_b/patients/patient_chen_b/prescriptions/rx_fail'), {
         authorId: 'dr_chen_personal',
@@ -1236,12 +1262,17 @@ describe('CarePlus v2 Firestore Security Rules', () => {
       const ownerDb = testEnv.authenticatedContext('platform_owner_uid', { platformOwner: true }).firestore();
       await assertFails(setDoc(doc(ownerDb, 'organizations/clinic_a/patients/patient_A/notes/note_owner'), {
         authorId: 'platform_owner_uid',
-        body: 'Unauthorized owner note',
+        authorName: 'platform_owner_uid',
+        authorRole: 'clinician',
+        noteType: 'progress',
+        sections: { note: 'Unauthorized owner note' },
         status: 'draft',
-        createdAt: serverTimestamp()
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
       }));
       await assertFails(updateDoc(doc(ownerDb, 'organizations/clinic_a/patients/patient_A/notes/note_smith'), {
-        body: 'Tampered note content'
+        sections: { note: 'Tampered note content' },
+        updatedAt: serverTimestamp()
       }));
     });
 
@@ -1623,9 +1654,13 @@ describe('CarePlus v2 Firestore Security Rules', () => {
       const db = testEnv.authenticatedContext('dr_smith').firestore();
       await assertFails(setDoc(doc(db, 'organizations/clinic_a/patients/patient_A/notes/note_unk'), {
         authorId: 'dr_smith',
-        body: 'Valid body',
+        authorName: 'Dr. Smith',
+        authorRole: 'clinician',
+        noteType: 'progress',
+        sections: { note: 'Valid body' },
         status: 'draft',
         createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
         unknownField: 'bad'
       }));
     });
@@ -1634,7 +1669,10 @@ describe('CarePlus v2 Firestore Security Rules', () => {
       const db = testEnv.authenticatedContext('dr_smith').firestore();
       await assertFails(setDoc(doc(db, 'organizations/clinic_a/patients/patient_A/notes/note_client_ts'), {
         authorId: 'dr_smith',
-        body: 'Valid body',
+        authorName: 'Dr. Smith',
+        authorRole: 'clinician',
+        noteType: 'progress',
+        sections: { note: 'Valid body' },
         status: 'draft',
         createdAt: '2026-03-01T00:00:00Z'
       }));
@@ -1890,7 +1928,8 @@ describe('CarePlus v2 Firestore Security Rules', () => {
     it('DENY: editing a note', async () => {
       const db = testEnv.authenticatedContext('dr_smith').firestore();
       await assertFails(updateDoc(doc(db, 'organizations/clinic_a/patients/patient_A/notes/note_smith'), {
-        body: 'Attempted note edit'
+        sections: { note: 'Attempted note edit' },
+        updatedAt: serverTimestamp()
       }));
     });
 
@@ -1901,13 +1940,18 @@ describe('CarePlus v2 Firestore Security Rules', () => {
       }));
     });
 
-    it('DENY: correction by someone other than the author', async () => {
+    // Task 19: anyone on the care team may correct a signed note (a tracked change).
+    it('ALLOW: correction by a team member other than the author', async () => {
       const db = testEnv.authenticatedContext('nurse_amy').firestore();
-      await assertFails(setDoc(doc(db, 'organizations/clinic_a/patients/patient_A/notes/note_corr_wrong_author'), {
+      await assertSucceeds(setDoc(doc(db, 'organizations/clinic_a/patients/patient_A/notes/note_corr_wrong_author'), {
         authorId: 'nurse_amy',
-        body: 'Correcting dr smith note',
+        authorName: 'Nurse Amy',
+        authorRole: 'nurse',
+        noteType: 'progress',
+        sections: { note: 'Correcting dr smith note' },
         status: 'draft',
         createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
         correctsId: 'note_smith'
       }));
     });
@@ -1916,9 +1960,13 @@ describe('CarePlus v2 Firestore Security Rules', () => {
       const db = testEnv.authenticatedContext('dr_smith').firestore();
       await assertFails(setDoc(doc(db, 'organizations/clinic_a/patients/patient_A/notes/note_corr_nonexist'), {
         authorId: 'dr_smith',
-        body: 'Correcting non-existent note',
+        authorName: 'Dr. Smith',
+        authorRole: 'clinician',
+        noteType: 'progress',
+        sections: { note: 'Correcting non-existent note' },
         status: 'draft',
         createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
         correctsId: 'non_existent_note_999'
       }));
     });
@@ -1954,9 +2002,13 @@ describe('CarePlus v2 Firestore Security Rules', () => {
       const db = testEnv.authenticatedContext('dr_smith').firestore();
       await assertSucceeds(setDoc(doc(db, 'organizations/clinic_a/patients/patient_A/notes/note_corr_ok'), {
         authorId: 'dr_smith',
-        body: 'Corrected note body',
+        authorName: 'Dr. Smith',
+        authorRole: 'clinician',
+        noteType: 'progress',
+        sections: { note: 'Corrected note body' },
         status: 'draft',
         createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
         correctsId: 'note_smith'
       }));
     });
@@ -2101,12 +2153,17 @@ describe('CarePlus v2 Firestore Security Rules', () => {
       const draftRef = doc(db, 'organizations/clinic_a/patients/patient_A/notes/note_draft_edit');
       await assertSucceeds(setDoc(draftRef, {
         authorId: 'dr_smith',
-        body: 'Original draft body',
+        authorName: 'Dr. Smith',
+        authorRole: 'clinician',
+        noteType: 'progress',
+        sections: { note: 'Original draft body' },
         status: 'draft',
-        createdAt: serverTimestamp()
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
       }));
       await assertSucceeds(updateDoc(draftRef, {
-        body: 'Updated draft body'
+        sections: { note: 'Updated draft body' },
+        updatedAt: serverTimestamp()
       }));
     });
 
@@ -2115,9 +2172,13 @@ describe('CarePlus v2 Firestore Security Rules', () => {
       const draftRef = doc(dbSmith, 'organizations/clinic_a/patients/patient_A/notes/note_smith_draft');
       await assertSucceeds(setDoc(draftRef, {
         authorId: 'dr_smith',
-        body: 'Smith private draft',
+        authorName: 'Dr. Smith',
+        authorRole: 'clinician',
+        noteType: 'progress',
+        sections: { note: 'Smith private draft' },
         status: 'draft',
-        createdAt: serverTimestamp()
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
       }));
       const dbAmy = testEnv.authenticatedContext('nurse_amy').firestore();
       await assertFails(getDoc(doc(dbAmy, 'organizations/clinic_a/patients/patient_A/notes/note_smith_draft')));
@@ -2171,13 +2232,18 @@ describe('CarePlus v2 Firestore Security Rules', () => {
       const noteRef = doc(db, 'organizations/clinic_a/patients/patient_A/notes/note_to_finalise');
       await assertSucceeds(setDoc(noteRef, {
         authorId: 'dr_smith',
-        body: 'Draft before finalisation',
+        authorName: 'Dr. Smith',
+        authorRole: 'clinician',
+        noteType: 'progress',
+        sections: { note: 'Draft before finalisation' },
         status: 'draft',
-        createdAt: serverTimestamp()
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
       }));
       await assertSucceeds(updateDoc(noteRef, {
         status: 'final',
-        finalisedAt: serverTimestamp()
+        finalisedAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
       }));
     });
 
@@ -2186,21 +2252,27 @@ describe('CarePlus v2 Firestore Security Rules', () => {
       const noteRef = doc(dbSmith, 'organizations/clinic_a/patients/patient_A/notes/note_to_finalise_by_other');
       await assertSucceeds(setDoc(noteRef, {
         authorId: 'dr_smith',
-        body: 'Smith draft note',
+        authorName: 'Dr. Smith',
+        authorRole: 'clinician',
+        noteType: 'progress',
+        sections: { note: 'Smith draft note' },
         status: 'draft',
-        createdAt: serverTimestamp()
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
       }));
       const dbAmy = testEnv.authenticatedContext('nurse_amy').firestore();
       await assertFails(updateDoc(doc(dbAmy, 'organizations/clinic_a/patients/patient_A/notes/note_to_finalise_by_other'), {
         status: 'final',
-        finalisedAt: serverTimestamp()
+        finalisedAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
       }));
     });
 
     it('DENY: edit after final', async () => {
       const db = testEnv.authenticatedContext('dr_smith').firestore();
       await assertFails(updateDoc(doc(db, 'organizations/clinic_a/patients/patient_A/notes/note_smith'), {
-        body: 'Attempt to edit already finalised note'
+        sections: { note: 'Attempt to edit already finalised note' },
+        updatedAt: serverTimestamp()
       }));
     });
 
@@ -2209,9 +2281,13 @@ describe('CarePlus v2 Firestore Security Rules', () => {
       const noteRef = doc(db, 'organizations/clinic_a/patients/patient_A/notes/note_to_delete');
       await assertSucceeds(setDoc(noteRef, {
         authorId: 'dr_smith',
-        body: 'Draft to be deleted',
+        authorName: 'Dr. Smith',
+        authorRole: 'clinician',
+        noteType: 'progress',
+        sections: { note: 'Draft to be deleted' },
         status: 'draft',
-        createdAt: serverTimestamp()
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
       }));
       await assertSucceeds(deleteDoc(noteRef));
     });
@@ -2226,16 +2302,24 @@ describe('CarePlus v2 Firestore Security Rules', () => {
       const draftRef = doc(db, 'organizations/clinic_a/patients/patient_A/notes/note_draft_target');
       await assertSucceeds(setDoc(draftRef, {
         authorId: 'dr_smith',
-        body: 'A draft note',
+        authorName: 'Dr. Smith',
+        authorRole: 'clinician',
+        noteType: 'progress',
+        sections: { note: 'A draft note' },
         status: 'draft',
-        createdAt: serverTimestamp()
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
       }));
       const corrRef = doc(db, 'organizations/clinic_a/patients/patient_A/notes/note_corr_to_draft');
       await assertFails(setDoc(corrRef, {
         authorId: 'dr_smith',
-        body: 'Correction targeting draft',
+        authorName: 'Dr. Smith',
+        authorRole: 'clinician',
+        noteType: 'progress',
+        sections: { note: 'Correction targeting draft' },
         status: 'draft',
         createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
         correctsId: 'note_draft_target'
       }));
     });

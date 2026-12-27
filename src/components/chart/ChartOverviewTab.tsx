@@ -1,4 +1,5 @@
 import React from 'react';
+import { noteSummary, noteTitle } from '../../services/notes';
 import type { PatientChartData } from '../../services/types';
 import { latestVitals } from '../../clinical/chart';
 import { tokens } from '../../theme/tokens';
@@ -262,13 +263,13 @@ export const ChartOverviewTab: React.FC<ChartOverviewTabProps> = ({ chart }) => 
             {latestFinalNote ? (
               <div className="p-4 rounded-lg bg-surface-muted border border-border-subtle space-y-2">
                 <div className="flex items-center justify-between text-xs text-text-muted">
-                  <span>Author: {latestFinalNote.authorId}</span>
+                  <span>{noteTitle(latestFinalNote)} · {latestFinalNote.authorName}</span>
                   <span className="px-2 py-0.5 rounded-full font-semibold bg-status-active-bg text-status-active-text border border-status-active-border">
                     Finalised
                   </span>
                 </div>
                 <p className="text-sm text-text-body whitespace-pre-line leading-relaxed">
-                  {latestFinalNote.body}
+                  {noteSummary(latestFinalNote)}
                 </p>
               </div>
             ) : (

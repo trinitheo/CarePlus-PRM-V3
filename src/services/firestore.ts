@@ -42,6 +42,7 @@ import {
 import * as fu from './followups';
 import * as ap from './appointments';
 import * as ar from './appointmentRequests';
+import * as nt from './notes';
 import type { Appointment } from '../types';
 import type { FollowUp, ContactAttempt, ContactOutcome } from '../types';
 import { listMessages, listMyMentions, markMentionRead, postMessage, type PostMessageInput } from './messages';
@@ -279,19 +280,7 @@ export async function getPatientChart(
     getDocs(myDraftsQuery),
   ]);
 
-  const mapNote = (d: any): ClinicalNote => {
-    const data = d.data() as any;
-    return {
-      id: d.id,
-      patientId,
-      authorId: data.authorId,
-      body: data.body,
-      status: data.status,
-      createdAt: data.createdAt,
-      finalisedAt: data.finalisedAt,
-      correctsId: data.correctsId,
-    };
-  };
+  const mapNote = (d: any): ClinicalNote => nt.toNote(d.id, patientId, d.data());
 
   const finalNotes = finalNotesSnap.docs
     .map(mapNote)
@@ -578,6 +567,20 @@ export class FirestoreDataService implements DataService {
   async withdrawRequest(orgId: string, requestId: string) { return ar.withdrawRequest(this.db, orgId, requestId); }
   async declineRequest(orgId: string, requestId: string, reply: string, adminUid: string) { return ar.declineRequest(this.db, orgId, requestId, reply, adminUid); }
   async listVisitPrep(orgId: string, patientId: string) { return ar.listVisitPrep(this.db, orgId, patientId); }
+
+  // ---- Task 19: clinical notes ----
+  async listSignedNotes(orgId: string, patientId: string) { return nt.listSignedNotes(this.db, orgId, patientId); }
+  async listMyDrafts(orgId: string, patientId: string, uid: string) { return nt.listMyDrafts(this.db, orgId, patientId, uid); }
+  async createNoteDraft(orgId: string, patientId: string, author: nt.NoteAuthor, input: nt.NewNoteInput) { return nt.createNoteDraft(this.db, orgId, patientId, author, input); }
+  async saveNoteDraft(orgId: string, patientId: string, noteId: string, type: ClinicalNote['noteType'], sections: Record<string, string>) {
+    return nt.saveNoteDraft(this.db, orgId, patientId, noteId, type, sections);
+  }
+  async deleteNoteDraft(orgId: string, patientId: string, noteId: string) { return nt.deleteNoteDraft(this.db, orgId, patientId, noteId); }
+  async signNote(orgId: string, patientId: string, noteId: string, signer: { uid: string; displayName: string }, closeFollowUpIds: string[] = []) {
+    return nt.signNote(this.db, orgId, patientId, noteId, signer, closeFollowUpIds);
+  }
+  async listNotesSeen(orgId: string, patientId: string) { return nt.listNotesSeen(this.db, orgId, patientId); }
+  async markNoteSeen(orgId: string, patientId: string, noteId: string) { return nt.markNoteSeen(this.db, orgId, patientId, noteId); }
 
   async startVisit(orgId: string, appointmentId: string): Promise<void> {
     return ap.startVisit(this.db, orgId, appointmentId);

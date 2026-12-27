@@ -172,7 +172,7 @@ describe('Task 17a: follow-ups (service + rules, Firestore emulator)', () => {
       await testEnv.withSecurityRulesDisabled(async (ctx) => {
         const db = ctx.firestore();
         await setDoc(doc(db, `${A}/followups/f2`), { ...(await getDoc(doc(db, FU))).data(), bookedFor: today(new Date(Date.now() + 7 * DAY)) });
-        await setDoc(doc(db, `${A}/patients/p1/notes/n1`), { authorId: 'dr_smith', body: 'Seen today.', status: 'draft', createdAt: Timestamp.now() });
+        await setDoc(doc(db, `${A}/patients/p1/notes/n1`), { authorId: 'dr_smith', authorName: 'Dr. Smith', authorRole: 'clinician', noteType: 'progress', sections: { note: 'Seen today.' }, status: 'draft', createdAt: Timestamp.now() });
       });
       const closed = await assertSucceeds(signNote(as('dr_smith'), 'clinic_a', 'p1', 'n1', ME.dr_smith, ['f1']));
       assert.equal(closed, 1);
@@ -259,7 +259,7 @@ describe('Task 17a: follow-ups (service + rules, Firestore emulator)', () => {
     it('signing with nothing chosen signs the note and closes nothing', async () => {
       await setStatus({ status: 'booked', bookedFor: today() });
       await testEnv.withSecurityRulesDisabled(async (ctx) =>
-        setDoc(doc(ctx.firestore(), `${A}/patients/p1/notes/n2`), { authorId: 'dr_smith', body: 'Phone call.', status: 'draft', createdAt: Timestamp.now() }));
+        setDoc(doc(ctx.firestore(), `${A}/patients/p1/notes/n2`), { authorId: 'dr_smith', authorName: 'Dr. Smith', authorRole: 'clinician', noteType: 'progress', sections: { note: 'Phone call.' }, status: 'draft', createdAt: Timestamp.now() }));
       assert.equal(await signNote(as('dr_smith'), 'clinic_a', 'p1', 'n2', ME.dr_smith), 0);
       assert.equal((await raw(`${A}/patients/p1/notes/n2`)).status, 'final');
       assert.equal((await raw(FU)).status, 'booked');
@@ -344,8 +344,8 @@ describe('Task 17a: follow-ups (service + rules, Firestore emulator)', () => {
         status: 'done', closedAt: serverTimestamp(), closedBy: 'dr_smith', closedByName: 'Dr. Smith', updatedAt: serverTimestamp(),
       }));
       await testEnv.withSecurityRulesDisabled(async (ctx) => {
-        await setDoc(doc(ctx.firestore(), `${A}/patients/p1/notes/draft1`), { authorId: 'nurse_amy', body: 'x', status: 'draft', createdAt: Timestamp.now() });
-        await setDoc(doc(ctx.firestore(), `${A}/patients/p1/notes/final1`), { authorId: 'dr_smith', body: 'x', status: 'final', createdAt: Timestamp.now(), finalisedAt: Timestamp.now() });
+        await setDoc(doc(ctx.firestore(), `${A}/patients/p1/notes/draft1`), { authorId: 'nurse_amy', authorName: 'Nurse Amy', authorRole: 'nurse', noteType: 'progress', sections: { note: 'x' }, status: 'draft', createdAt: Timestamp.now() });
+        await setDoc(doc(ctx.firestore(), `${A}/patients/p1/notes/final1`), { authorId: 'dr_smith', authorName: 'Dr. Smith', authorRole: 'clinician', noteType: 'progress', sections: { note: 'x' }, status: 'final', createdAt: Timestamp.now(), finalisedAt: Timestamp.now() });
       });
       const closeWith = (noteId: string) => updateDoc(doc(as('nurse_amy'), FU), {
         status: 'done', closedAt: serverTimestamp(), closedBy: 'nurse_amy', closedByName: 'Nurse Amy', closedByNoteId: noteId, updatedAt: serverTimestamp(),

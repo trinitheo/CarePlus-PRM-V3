@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CalendarDays } from 'lucide-react';
-import type { Appointment, UserRecord, VisitPrepNote } from '../../types';
+import type { Appointment, ClinicalNote, UserRecord, VisitPrepNote } from '../../types';
+import { NoteEditor } from './NoteEditor';
 import { dataService } from '../../services';
 import { ACTIVE_APPOINTMENT, APPOINTMENT_STATUS_TEXT } from '../../services/appointments';
 import { followUpLabelText } from '../../services/followups';
@@ -18,6 +19,7 @@ export const PrepNote: React.FC<{ note?: VisitPrepNote }> = ({ note }) =>
 export const VisitButtons: React.FC<{ orgId: string; appointment: Appointment; currentUser: UserRecord; onChanged: () => void }> = ({ orgId, appointment: a, currentUser, onChanged }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [writing, setWriting] = useState<ClinicalNote[] | null>(null);
   if (a.providerId !== currentUser.uid || (a.status !== 'checked_in' && a.status !== 'in_progress')) return null;
   const run = (action: () => Promise<void>) => {
     setBusy(true);
@@ -33,6 +35,14 @@ export const VisitButtons: React.FC<{ orgId: string; appointment: Appointment; c
         onClick={() => run(() => dataService.completeVisit(orgId, a.id, { uid: currentUser.uid, displayName: currentUser.displayName }))}>
         Complete visit
       </button>
+      <button type="button" disabled={busy} className={`${btn} border ${tokens.borders.default} ${tokens.surfaces.hover} ${tokens.text.title}`}
+        onClick={() => dataService.listSignedNotes(orgId, a.patientId).catch(() => [] as ClinicalNote[]).then(setWriting)}>
+        Write visit note
+      </button>
+      {writing && (
+        <NoteEditor orgId={orgId} patientId={a.patientId} currentUser={currentUser} appointmentId={a.id} signed={writing}
+          onClose={() => setWriting(null)} onChanged={onChanged} />
+      )}
       {error && <span role="alert" className={`text-xs ${tokens.text.muted}`}>{error}</span>}
     </div>
   );

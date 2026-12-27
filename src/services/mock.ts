@@ -22,6 +22,7 @@ import { RequestError, validateRequest, type RequestActor, type RequestInput } f
 import { CONTACT_OUTCOMES, FollowUpError, UNREACHABLE_AFTER, validateFollowUp, type FollowUpActor, type FollowUpInput } from './followups';
 import type { FollowUp, ContactAttempt, ContactOutcome, Appointment, AppointmentRequest, VisitPrepNote } from '../types';
 import { AppointmentRequestError, MAX_NOTE, type AppointmentRequestInput } from './appointmentRequests';
+import { cleanSections, NoteError, type NewNoteInput, type NoteAuthor, type SignResult } from './notes';
 import { AppointmentError, type AppointmentActor, type BookingInput, type MoveInput } from './appointments';
 import { MessageError, mentionNoticeId, validateMessage, type PostMessageInput } from './messages';
 import { PatientInviteError, normalizeInviteEmail, validateInviteEmail } from './patientInvites';
@@ -95,6 +96,7 @@ export class MockDataService implements DataService {
     this.careTeams = [];
     this.vitals = [];
     this.notes = [];
+    this.noteSeen?.clear();
     this.prescriptions = [];
     this.orgNames.clear();
     this.mrnRegistry.clear();
@@ -310,7 +312,10 @@ export class MockDataService implements DataService {
           id: n.id,
           patientId: n.patientId,
           authorId: n.authorId,
-          body: n.body,
+          authorName: n.authorName,
+          authorRole: n.authorRole,
+          noteType: n.noteType,
+          sections: { ...n.sections },
           status: n.status,
           createdAt: creAt as any,
           finalisedAt: finAt as any,
@@ -1086,6 +1091,80 @@ export class MockDataService implements DataService {
     if (!reply.trim()) throw new AppointmentRequestError('Write a short message to the patient.');
     const item = this.findReq(orgId, requestId);
     item.record = { ...item.record, status: 'declined', reply: reply.trim(), updatedAt: new Date().toISOString() };
+  }
+
+  // ---- Task 19: clinical notes (same outcomes as notes.ts; rules are proven in test/notes.test.ts) ----
+
+  private noteSeen = new Set<string>();
+
+  private findNote(orgId: string, patientId: string, id: string) {
+    const item = this.notes.find((n) => n.orgId === orgId && n.patientId === patientId && n.record.id === id);
+    if (!item) throw new NoteError('Note not found.');
+    return item;
+  }
+
+  async listSignedNotes(orgId: string, patientId: string): Promise<ClinicalNote[]> {
+    return this.notes.filter((n) => n.orgId === orgId && n.patientId === patientId && n.record.status === 'final').map((n) => ({ ...n.record }));
+  }
+
+  async listMyDrafts(orgId: string, patientId: string, uid: string): Promise<ClinicalNote[]> {
+    return this.notes.filter((n) => n.orgId === orgId && n.patientId === patientId && n.record.status === 'draft' && n.record.authorId === uid).map((n) => ({ ...n.record }));
+  }
+
+  async createNoteDraft(orgId: string, patientId: string, author: NoteAuthor, input: NewNoteInput): Promise<string> {
+    const id = `note_${this.notes.length + 1}_${Date.now()}`;
+    const now = new Date().toISOString() as any;
+    this.notes.push({ orgId, patientId, record: {
+      id, patientId, authorId: author.uid, authorName: author.displayName, authorRole: author.role, noteType: input.noteType,
+      sections: cleanSections(input.noteType, input.sections), status: 'draft', createdAt: now, updatedAt: now,
+      ...(input.correctsId ? { correctsId: input.correctsId } : {}), ...(input.appointmentId ? { appointmentId: input.appointmentId } : {}),
+    } });
+    return id;
+  }
+
+  async saveNoteDraft(orgId: string, patientId: string, noteId: string, type: ClinicalNote['noteType'], sections: Record<string, string>): Promise<void> {
+    const item = this.findNote(orgId, patientId, noteId);
+    if (item.record.status !== 'draft') throw new NoteError('A signed note cannot change.');
+    item.record = { ...item.record, sections: cleanSections(type, sections), updatedAt: new Date().toISOString() as any };
+  }
+
+  async deleteNoteDraft(orgId: string, patientId: string, noteId: string): Promise<void> {
+    const item = this.findNote(orgId, patientId, noteId);
+    if (item.record.status !== 'draft') throw new NoteError('A signed note cannot be deleted.');
+    this.notes = this.notes.filter((n) => n !== item);
+  }
+
+  async signNote(orgId: string, patientId: string, noteId: string, signer: { uid: string; displayName: string }, closeFollowUpIds: string[] = []): Promise<SignResult> {
+    const item = this.findNote(orgId, patientId, noteId);
+    if (item.record.status !== 'draft') throw new NoteError('This note has already been signed.');
+    if (Object.keys(item.record.sections).length === 0) throw new NoteError('Write at least one section before signing.');
+    const now = new Date().toISOString();
+    item.record = { ...item.record, status: 'final', finalisedAt: now as any, updatedAt: now as any };
+    let visitCompleted = false;
+    const close = new Set(closeFollowUpIds);
+    const a = item.record.appointmentId ? this.appointments.find((x) => x.orgId === orgId && x.record.id === item.record.appointmentId) : undefined;
+    if (a && a.record.providerId === signer.uid && ['checked_in', 'in_progress'].includes(a.record.status)) {
+      this.setAppt(a, { status: 'completed', completedAt: now });
+      visitCompleted = true;
+      if (a.record.followUpId) close.add(a.record.followUpId);
+    }
+    let followUpsClosed = 0;
+    for (const id of close) {
+      const f = this.followups.find((x) => x.orgId === orgId && x.record.id === id && x.record.patientId === patientId && x.record.status === 'booked');
+      if (!f) continue;
+      this.touch(f, { status: 'done', closedAt: now, closedBy: signer.uid, closedByName: signer.displayName, closedByNoteId: noteId });
+      followUpsClosed++;
+    }
+    return { visitCompleted, followUpsClosed };
+  }
+
+  async listNotesSeen(orgId: string, patientId: string): Promise<Set<string>> {
+    const prefix = `${orgId}/${patientId}/`;
+    return new Set([...this.noteSeen].filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length)));
+  }
+
+  async markNoteSeen(orgId: string, patientId: string, noteId: string): Promise<void> {
+    this.noteSeen.add(`${orgId}/${patientId}/${noteId}`);
   }
 
   async listVisitPrep(orgId: string, patientId: string): Promise<VisitPrepNote[]> {

@@ -85,7 +85,10 @@ export interface ClinicalNoteSeedItem {
   orgId: string;
   patientId: string;
   authorId: string;
-  body: string;
+  authorName: string;
+  authorRole: 'clinician' | 'nurse';
+  noteType: 'soap' | 'progress' | 'referral' | 'procedure' | 'intake';
+  sections: Record<string, string>;
   status: 'draft' | 'final';
   offsetMs: number;
   correctsId?: string;
@@ -666,7 +669,10 @@ export const CANONICAL_SEED: CanonicalSeedData = {
       orgId: 'clinic_a',
       patientId: 'patient_A',
       authorId: 'dr_smith',
-      body: 'Routine checkup. Patient reports mild fatigue. Vital signs reviewed and stable.',
+      authorName: 'Dr. Sarah Smith',
+      authorRole: 'clinician',
+      noteType: 'progress',
+      sections: { note: 'Routine checkup. Patient reports mild fatigue. Vital signs reviewed and stable.' },
       status: 'final',
       offsetMs: 2 * 24 * 3600 * 1000,
     },
@@ -675,7 +681,15 @@ export const CANONICAL_SEED: CanonicalSeedData = {
       orgId: 'clinic_a',
       patientId: 'patient_A',
       authorId: 'dr_smith',
-      body: 'Follow-up consultation. Labs reviewed with patient. Continue current medication regimen.',
+      authorName: 'Dr. Sarah Smith',
+      authorRole: 'clinician',
+      noteType: 'soap',
+      sections: {
+        subjective: 'Feels better; fatigue easing.',
+        objective: 'Labs reviewed with patient. Vital signs stable.',
+        assessment: 'Improving.',
+        plan: 'Continue current medication regimen. Review in four weeks.',
+      },
       status: 'final',
       offsetMs: 1 * 24 * 3600 * 1000,
     },
@@ -684,7 +698,10 @@ export const CANONICAL_SEED: CanonicalSeedData = {
       orgId: 'clinic_a',
       patientId: 'patient_A',
       authorId: 'dr_smith',
-      body: 'Dr Smith draft note on treatment plan and pending lab review.',
+      authorName: 'Dr. Sarah Smith',
+      authorRole: 'clinician',
+      noteType: 'progress',
+      sections: { note: 'Dr Smith draft note on treatment plan and pending lab review.' },
       status: 'draft',
       offsetMs: 3 * 3600 * 1000,
     },
@@ -693,7 +710,10 @@ export const CANONICAL_SEED: CanonicalSeedData = {
       orgId: 'clinic_a',
       patientId: 'patient_A',
       authorId: 'nurse_amy',
-      body: 'Nurse Amy triage draft assessment. Patient arrived on time.',
+      authorName: 'Nurse Amy Adams',
+      authorRole: 'nurse',
+      noteType: 'progress',
+      sections: { note: 'Nurse Amy triage draft assessment. Patient arrived on time.' },
       status: 'draft',
       offsetMs: 2 * 3600 * 1000,
     },
@@ -702,7 +722,10 @@ export const CANONICAL_SEED: CanonicalSeedData = {
       orgId: 'clinic_a',
       patientId: 'patient_A',
       authorId: 'dr_smith',
-      body: 'Initial note with medication dosage typo recorded during afternoon round.',
+      authorName: 'Dr. Sarah Smith',
+      authorRole: 'clinician',
+      noteType: 'progress',
+      sections: { note: 'Initial note with medication dosage typo recorded during afternoon round.' },
       status: 'final',
       offsetMs: 3 * 24 * 3600 * 1000,
     },
@@ -711,7 +734,10 @@ export const CANONICAL_SEED: CanonicalSeedData = {
       orgId: 'clinic_a',
       patientId: 'patient_A',
       authorId: 'dr_smith',
-      body: 'Corrected note: dosage was 250mg, not 500mg. Corrected after pharmacy review.',
+      authorName: 'Dr. Sarah Smith',
+      authorRole: 'clinician',
+      noteType: 'progress',
+      sections: { note: 'Corrected note: dosage was 250mg, not 500mg. Corrected after pharmacy review.' },
       status: 'final',
       offsetMs: 2.5 * 24 * 3600 * 1000,
       correctsId: 'note_alice_corr_orig',
