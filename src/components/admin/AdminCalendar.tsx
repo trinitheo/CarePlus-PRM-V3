@@ -6,6 +6,7 @@ import { APPOINTMENT_STATUS_TEXT } from '../../services/appointments';
 import { followUpLabelText, today } from '../../services/followups';
 import { AppointmentForm, formatTime } from './AppointmentForm';
 import { APPT_STYLE, AppointmentPanel } from './AppointmentPanel';
+import { AppointmentRequests } from './AppointmentRequests';
 import { tokens } from '../../theme/tokens';
 
 type View = 'day' | 'week';
@@ -73,6 +74,7 @@ export const AdminCalendar: React.FC<{ orgId: string; currentUser: UserRecord }>
       </div>
 
       {error && <p role="alert" className={`text-sm ${tokens.text.muted}`}>{error}</p>}
+      <AppointmentRequests orgId={orgId} currentUser={currentUser} onChanged={reload} />
       {booking && <AppointmentForm orgId={orgId} currentUser={currentUser} onDone={() => { setBooking(false); reload(); }} onCancel={() => setBooking(false)} />}
       {open && <AppointmentPanel orgId={orgId} appointment={open} currentUser={currentUser} onChanged={reload} onClose={() => setOpenId(null)} />}
 

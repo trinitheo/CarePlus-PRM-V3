@@ -4,6 +4,7 @@ import type { Appointment, StaffAbsence, UserRecord } from '../../types';
 import { APPOINTMENT_STATUS_TEXT } from '../../services/appointments';
 import { formatTime } from './AppointmentForm';
 import { APPT_STYLE } from './AppointmentPanel';
+import { AppointmentRequests } from './AppointmentRequests';
 import { absenceCounter, absencePhase } from './StaffCoverPanel';
 import { dataService } from '../../services';
 import type { AdminQueueItem, AdminQueueInvite, AdminWorkQueue } from '../../services/types';
@@ -206,6 +207,8 @@ export const AdminToday: React.FC<AdminTodayProps> = ({ currentUser, orgId, onNe
           )}
         </div>
       )}
+
+      <AppointmentRequests orgId={orgId} currentUser={currentUser} />
 
       <section aria-label="Today's appointments" className={`p-5 rounded-2xl border space-y-3 ${tokens.surfaces.card} ${tokens.borders.default}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">

@@ -87,7 +87,7 @@ describe('Task 18b: appointment requests and the patient view (service + rules, 
     });
     return data;
   };
-  const send = (uid: string, input: any, patientId = 'p1', name = 'Alice Test') => sendAppointmentRequest(as(uid), 'clinic_a', patientId, name, uid, input);
+  const send = (uid: string, input: any, patientId = 'p1') => sendAppointmentRequest(as(uid), 'clinic_a', patientId, uid, input);
 
   describe('ALLOWED', () => {
     it('the patient reads their own appointments and follow-ups', async () => {
@@ -191,7 +191,7 @@ describe('Task 18b: appointment requests and the patient view (service + rules, 
       await assertFails(send('bob', NEW)); // Bob for Alice's file
       await assertFails(send('admin_1', NEW));
       await assertFails(send('dr_smith', NEW));
-      await assertFails(sendAppointmentRequest(as('alice'), 'clinic_a', 'p1', 'Alice Test', 'bob', NEW)); // createdBy someone else
+      await assertFails(sendAppointmentRequest(as('alice'), 'clinic_a', 'p1', 'bob', NEW)); // createdBy someone else
     });
 
     it('a request must point at the patient\'s own upcoming appointment or follow-up', async () => {
@@ -223,6 +223,9 @@ describe('Task 18b: appointment requests and the patient view (service + rules, 
 
     it('a care-team note cannot be written on its own, by someone else, or changed later', async () => {
       await assertFails(setDoc(doc(as('alice'), `${A}/patients/p1/visit_prep/loose`), { text: 'hi', createdBy: 'alice', createdAt: serverTimestamp() }));
+      // Added later to a request that already exists:
+      const plain = await send('alice', NEW);
+      await assertFails(setDoc(doc(as('alice'), `${A}/patients/p1/visit_prep/${plain}`), { text: 'later', createdBy: 'alice', createdAt: serverTimestamp() }));
       const id = await send('alice', { ...NEW, prepNote: 'Knee worse' });
       await assertFails(updateDoc(doc(as('alice'), `${A}/patients/p1/visit_prep/${id}`), { text: 'changed' }));
       await assertFails(deleteDoc(doc(as('alice'), `${A}/patients/p1/visit_prep/${id}`)));

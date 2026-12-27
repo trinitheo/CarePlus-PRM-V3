@@ -12,6 +12,8 @@ export interface AppointmentFormProps {
   orgId: string;
   currentUser: UserRecord;
   fixed?: { patientId: string; patientName: string; label: FollowUpLabel; otherText?: string; followUpId?: string };
+  /** Task 18b: approve this patient request in the same save. */
+  requestId?: string;
   moving?: Appointment;
   onDone: () => void;
   onCancel: () => void;
@@ -25,7 +27,7 @@ const timeOf = (iso: string) => { const d = new Date(iso); return `${pad(d.getHo
 export const formatTime = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 
 /** Task 18a: the admin books (or moves) an appointment with someone on the patient's care team. */
-export const AppointmentForm: React.FC<AppointmentFormProps> = ({ orgId, currentUser, fixed, moving, onDone, onCancel }) => {
+export const AppointmentForm: React.FC<AppointmentFormProps> = ({ orgId, currentUser, fixed, moving, requestId, onDone, onCancel }) => {
   const [patients, setPatients] = useState<PatientRecord[]>([]);
   const [patientId, setPatientId] = useState(moving?.patientId ?? fixed?.patientId ?? '');
   const [team, setTeam] = useState<CareTeamMemberRecord[]>([]);
@@ -70,9 +72,10 @@ export const AppointmentForm: React.FC<AppointmentFormProps> = ({ orgId, current
     setError(null);
     try {
       const who = { uid: provider.userId, displayName: provider.displayName ?? '', role: provider.role };
-      if (moving) await dataService.moveAppointment(orgId, moving.id, { provider: who, startsAt, endsAt, room });
-      else await dataService.bookAppointment(orgId, { uid: currentUser.uid, displayName: currentUser.displayName }, {
-        patientId, patientName, provider: who, startsAt, endsAt, label, otherText, room, followUpId: fixed?.followUpId,
+      const admin = { uid: currentUser.uid, displayName: currentUser.displayName };
+      if (moving) await dataService.moveAppointment(orgId, moving.id, { provider: who, startsAt, endsAt, room, requestId }, admin);
+      else await dataService.bookAppointment(orgId, admin, {
+        patientId, patientName, provider: who, startsAt, endsAt, label, otherText, room, followUpId: fixed?.followUpId, requestId,
       });
       onDone();
     } catch (e) {

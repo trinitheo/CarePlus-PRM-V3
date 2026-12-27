@@ -20,7 +20,8 @@ import type {
 import type { IdType, PatientInvite, CareMessage, MentionNotice, StaffAbsence, CareRequest, CareRequestStatus } from '../types';
 import { RequestError, validateRequest, type RequestActor, type RequestInput } from './requests';
 import { CONTACT_OUTCOMES, FollowUpError, UNREACHABLE_AFTER, validateFollowUp, type FollowUpActor, type FollowUpInput } from './followups';
-import type { FollowUp, ContactAttempt, ContactOutcome, Appointment } from '../types';
+import type { FollowUp, ContactAttempt, ContactOutcome, Appointment, AppointmentRequest, VisitPrepNote } from '../types';
+import { AppointmentRequestError, MAX_NOTE, type AppointmentRequestInput } from './appointmentRequests';
 import { AppointmentError, type AppointmentActor, type BookingInput, type MoveInput } from './appointments';
 import { MessageError, mentionNoticeId, validateMessage, type PostMessageInput } from './messages';
 import { PatientInviteError, normalizeInviteEmail, validateInviteEmail } from './patientInvites';
@@ -74,6 +75,8 @@ export class MockDataService implements DataService {
   private requests: { orgId: string; patientId: string; record: CareRequest }[] = [];
   private followups: { orgId: string; record: FollowUp; attempts: ContactAttempt[] }[] = [];
   private appointments: { orgId: string; record: Appointment }[] = [];
+  private apptRequests: { orgId: string; record: AppointmentRequest }[] = [];
+  private visitPrep: { orgId: string; patientId: string; record: VisitPrepNote }[] = [];
   private mentions = new Map<string, MentionNotice[]>();
 
   constructor() {
@@ -103,6 +106,8 @@ export class MockDataService implements DataService {
     this.requests = [];
     this.followups = [];
     this.appointments = [];
+    this.apptRequests = [];
+    this.visitPrep = [];
     this.mentions.clear();
     for (const org of CANONICAL_SEED.organizations) {
       this.orgNames.set(org.id, org.data.name);
@@ -248,6 +253,15 @@ export class MockDataService implements DataService {
           ...(a.status === 'checked_in' ? { checkedInAt: new Date(now).toISOString() } : {}),
         },
       });
+    }
+
+    // Task 18b: demo appointment requests (the care-team note goes in the chart)
+    for (const r of CANONICAL_SEED.appointmentRequests) {
+      const day = (n: number) => new Date(now + n * 864e5).toLocaleDateString('en-CA');
+      const created = new Date(now - 3 * 3600e3).toISOString();
+      const { orgId, fromInDays, toInDays, prepNote, ...rest } = r;
+      this.apptRequests.push({ orgId, record: { ...rest, fromDate: day(fromInDays), toDate: day(toInDays), status: 'waiting', createdAt: created, updatedAt: created } });
+      if (prepNote) this.visitPrep.push({ orgId, patientId: r.patientId, record: { id: r.id, text: prepNote, createdAt: created } });
     }
 
     // Task 17a: demo follow-ups
@@ -970,14 +984,16 @@ export class MockDataService implements DataService {
         startsAt: input.startsAt.toISOString(), endsAt: input.endsAt.toISOString(),
         label: reason.label, ...(reason.otherText ? { otherText: reason.otherText } : {}),
         ...(input.room?.trim() ? { room: input.room.trim() } : {}), ...(input.followUpId ? { followUpId: input.followUpId } : {}),
+        ...(input.requestId ? { requestId: input.requestId } : {}),
         status: 'scheduled', createdBy: admin.uid, createdAt: now, updatedAt: now,
       },
     });
     if (input.followUpId) this.touch(this.findFollowUp(orgId, input.followUpId), { status: 'booked', bookedFor: input.startsAt.toLocaleDateString('en-CA'), appointmentId: id });
+    this.approveReq(orgId, input.requestId, id);
     return id;
   }
 
-  async moveAppointment(orgId: string, appointmentId: string, input: MoveInput): Promise<void> {
+  async moveAppointment(orgId: string, appointmentId: string, input: MoveInput, admin?: AppointmentActor): Promise<void> {
     const item = this.findAppointment(orgId, appointmentId);
     if (item.record.status !== 'scheduled' && item.record.status !== 'confirmed') throw new AppointmentError('Only a scheduled or confirmed appointment can be changed.');
     const { room: _r, ...rest } = item.record;
@@ -988,6 +1004,7 @@ export class MockDataService implements DataService {
     };
     const f = this.linkedFu(orgId, item.record);
     if (f) this.touch(f, { bookedFor: input.startsAt.toLocaleDateString('en-CA') });
+    if (admin) this.approveReq(orgId, input.requestId, appointmentId);
   }
 
   async confirmAppointment(orgId: string, appointmentId: string): Promise<void> {
@@ -1004,11 +1021,75 @@ export class MockDataService implements DataService {
     this.fuBackToContact(orgId, item.record);
   }
 
-  async cancelAppointment(orgId: string, appointmentId: string, reason: string, _admin: AppointmentActor): Promise<void> {
+  async cancelAppointment(orgId: string, appointmentId: string, reason: string, _admin: AppointmentActor, requestId?: string): Promise<void> {
     if (!reason.trim()) throw new AppointmentError('Give a short reason for cancelling.');
     const item = this.findAppointment(orgId, appointmentId);
     this.setAppt(item, { status: 'cancelled', cancelReason: reason.trim(), cancelledAt: new Date().toISOString() });
     this.fuBackToContact(orgId, item.record);
+    this.approveReq(orgId, requestId, appointmentId);
+  }
+
+  // ---- Task 18b: appointment requests (same outcomes as appointmentRequests.ts; rules are proven in test/appointmentRequests.test.ts) ----
+
+  private findReq(orgId: string, id: string) {
+    const item = this.apptRequests.find((r) => r.orgId === orgId && r.record.id === id);
+    if (!item || item.record.status !== 'waiting') throw new AppointmentRequestError('This request has already been handled.');
+    return item;
+  }
+
+  private approveReq(orgId: string, requestId: string | undefined, appointmentId: string) {
+    if (!requestId) return;
+    const item = this.findReq(orgId, requestId);
+    item.record = { ...item.record, status: 'approved', resultAppointmentId: appointmentId, updatedAt: new Date().toISOString() };
+  }
+
+  async listWaitingRequests(orgId: string): Promise<AppointmentRequest[]> {
+    return this.apptRequests.filter((r) => r.orgId === orgId && r.record.status === 'waiting').map((r) => ({ ...r.record }))
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  async listPatientRequests(orgId: string, patientId: string): Promise<AppointmentRequest[]> {
+    return this.apptRequests.filter((r) => r.orgId === orgId && r.record.patientId === patientId).map((r) => ({ ...r.record }))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  async sendAppointmentRequest(orgId: string, patientId: string, _patientUid: string, input: AppointmentRequestInput): Promise<string> {
+    const p = this.patients.get(patientId)?.patient;
+    if (!p) throw new AppointmentRequestError('Your file at this clinic was not found.');
+    const trim = (v?: string) => v?.trim() || undefined;
+    const schedulingNote = trim(input.schedulingNote);
+    const prepNote = trim(input.prepNote);
+    if ((schedulingNote?.length ?? 0) > MAX_NOTE || (prepNote?.length ?? 0) > MAX_NOTE) throw new AppointmentRequestError(`Keep each note under ${MAX_NOTE} characters.`);
+    if (input.kind !== 'new' && !this.appointments.some((a) => a.record.id === input.appointmentId && a.record.patientId === patientId && ['scheduled', 'confirmed'].includes(a.record.status))) {
+      throw new AppointmentRequestError('That appointment can no longer be changed.');
+    }
+    if (input.kind !== 'cancel' && input.fromDate > input.toDate) throw new AppointmentRequestError('The first date must be before the last.');
+    const id = `areq_${this.apptRequests.length + 1}_${Date.now()}`;
+    const now = new Date().toISOString();
+    const { prepNote: _p, schedulingNote: _s, ...body } = input;
+    void _p; void _s;
+    if (body.kind === 'new') validateFollowUp({ label: body.label, otherText: body.otherText, dueDate: '2000-01-01' });
+    this.apptRequests.push({
+      orgId,
+      record: { id, patientId, patientName: `${p.firstName} ${p.lastName}`, ...body, ...(schedulingNote ? { schedulingNote } : {}), status: 'waiting', createdAt: now, updatedAt: now },
+    });
+    if (prepNote && input.kind !== 'cancel') this.visitPrep.push({ orgId, patientId, record: { id, text: prepNote, createdAt: now } });
+    return id;
+  }
+
+  async withdrawRequest(orgId: string, requestId: string): Promise<void> {
+    const item = this.findReq(orgId, requestId);
+    item.record = { ...item.record, status: 'withdrawn', updatedAt: new Date().toISOString() };
+  }
+
+  async declineRequest(orgId: string, requestId: string, reply: string, _adminUid: string): Promise<void> {
+    if (!reply.trim()) throw new AppointmentRequestError('Write a short message to the patient.');
+    const item = this.findReq(orgId, requestId);
+    item.record = { ...item.record, status: 'declined', reply: reply.trim(), updatedAt: new Date().toISOString() };
+  }
+
+  async listVisitPrep(orgId: string, patientId: string): Promise<VisitPrepNote[]> {
+    return this.visitPrep.filter((v) => v.orgId === orgId && v.patientId === patientId).map((v) => ({ ...v.record })).reverse();
   }
 
   async startVisit(orgId: string, appointmentId: string): Promise<void> {

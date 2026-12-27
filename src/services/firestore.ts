@@ -41,6 +41,7 @@ import {
 } from './requests';
 import * as fu from './followups';
 import * as ap from './appointments';
+import * as ar from './appointmentRequests';
 import type { Appointment } from '../types';
 import type { FollowUp, ContactAttempt, ContactOutcome } from '../types';
 import { listMessages, listMyMentions, markMentionRead, postMessage, type PostMessageInput } from './messages';
@@ -548,8 +549,8 @@ export class FirestoreDataService implements DataService {
     return ap.bookAppointment(this.db, orgId, admin, input);
   }
 
-  async moveAppointment(orgId: string, appointmentId: string, input: ap.MoveInput): Promise<void> {
-    return ap.moveAppointment(this.db, orgId, appointmentId, input);
+  async moveAppointment(orgId: string, appointmentId: string, input: ap.MoveInput, admin?: ap.AppointmentActor): Promise<void> {
+    return ap.moveAppointment(this.db, orgId, appointmentId, input, admin);
   }
 
   async confirmAppointment(orgId: string, appointmentId: string): Promise<void> {
@@ -564,9 +565,19 @@ export class FirestoreDataService implements DataService {
     return ap.markNoShow(this.db, orgId, appointmentId, admin);
   }
 
-  async cancelAppointment(orgId: string, appointmentId: string, reason: string, admin: ap.AppointmentActor): Promise<void> {
-    return ap.cancelAppointment(this.db, orgId, appointmentId, reason, admin);
+  async cancelAppointment(orgId: string, appointmentId: string, reason: string, admin: ap.AppointmentActor, requestId?: string): Promise<void> {
+    return ap.cancelAppointment(this.db, orgId, appointmentId, reason, admin, requestId);
   }
+
+  // ---- Task 18b: appointment requests ----
+  async listWaitingRequests(orgId: string) { return ar.listWaitingRequests(this.db, orgId); }
+  async listPatientRequests(orgId: string, patientId: string) { return ar.listPatientRequests(this.db, orgId, patientId); }
+  async sendAppointmentRequest(orgId: string, patientId: string, patientUid: string, input: ar.AppointmentRequestInput) {
+    return ar.sendAppointmentRequest(this.db, orgId, patientId, patientUid, input);
+  }
+  async withdrawRequest(orgId: string, requestId: string) { return ar.withdrawRequest(this.db, orgId, requestId); }
+  async declineRequest(orgId: string, requestId: string, reply: string, adminUid: string) { return ar.declineRequest(this.db, orgId, requestId, reply, adminUid); }
+  async listVisitPrep(orgId: string, patientId: string) { return ar.listVisitPrep(this.db, orgId, patientId); }
 
   async startVisit(orgId: string, appointmentId: string): Promise<void> {
     return ap.startVisit(this.db, orgId, appointmentId);

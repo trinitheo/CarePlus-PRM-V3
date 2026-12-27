@@ -160,6 +160,24 @@ export interface FollowUpSeedItem {
 }
 
 /** Task 18a: demo appointments, today unless dayOffset is set. */
+/** Task 18b: a demo appointment request from a patient. */
+export interface AppointmentRequestSeedItem {
+  id: string;
+  orgId: string;
+  patientId: string;
+  patientName: string;
+  kind: 'new' | 'reschedule' | 'cancel';
+  appointmentId?: string;
+  followUpId?: string;
+  label?: 'review' | 'results' | 'medication';
+  fromInDays: number;
+  toInDays: number;
+  timeOfDay: 'morning' | 'afternoon' | 'any';
+  schedulingNote?: string;
+  /** For the care team only. */
+  prepNote?: string;
+}
+
 export interface AppointmentSeedItem {
   id: string;
   orgId: string;
@@ -192,6 +210,7 @@ export interface CanonicalSeedData {
   requests: RequestSeedItem[];
   followups: FollowUpSeedItem[];
   appointments: AppointmentSeedItem[];
+  appointmentRequests: AppointmentRequestSeedItem[];
 }
 
 export const CANONICAL_SEED: CanonicalSeedData = {
@@ -839,6 +858,17 @@ export const CANONICAL_SEED: CanonicalSeedData = {
       ownerRole: 'clinician',
       offsetMs: 26 * 3600 * 1000,
       patientSeen: true,
+    },
+  ],
+  appointmentRequests: [
+    {
+      id: 'areq_bob', orgId: 'clinic_a', patientId: 'patient_B', patientName: 'Bob Johnson', kind: 'new', followUpId: 'fu_bob', label: 'results',
+      fromInDays: 1, toInDays: 7, timeOfDay: 'morning', schedulingNote: 'Mornings only, I work afternoons.',
+      prepNote: "I've felt more tired since starting the new tablets.",
+    },
+    {
+      id: 'areq_carol', orgId: 'clinic_a', patientId: 'patient_C', patientName: 'Carol White', kind: 'reschedule', appointmentId: 'appt_carol',
+      fromInDays: 3, toInDays: 10, timeOfDay: 'afternoon', schedulingNote: 'School run in the mornings.',
     },
   ],
   appointments: [

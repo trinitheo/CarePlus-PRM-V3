@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CalendarDays } from 'lucide-react';
-import type { Appointment, UserRecord } from '../../types';
+import type { Appointment, UserRecord, VisitPrepNote } from '../../types';
 import { dataService } from '../../services';
 import { ACTIVE_APPOINTMENT, APPOINTMENT_STATUS_TEXT } from '../../services/appointments';
 import { followUpLabelText } from '../../services/followups';
@@ -9,6 +9,10 @@ import { APPT_STYLE } from '../admin/AppointmentPanel';
 import { tokens } from '../../theme/tokens';
 
 const btn = `min-h-[44px] px-4 rounded-xl text-sm font-semibold cursor-pointer disabled:opacity-50`;
+
+/** Task 18b: the patient's note to the care team, on the appointment it was sent with. */
+export const PrepNote: React.FC<{ note?: VisitPrepNote }> = ({ note }) =>
+  note ? <p className={`p-2 rounded-lg border text-sm ${tokens.borders.subtle} ${tokens.surfaces.muted} ${tokens.text.body}`}><span className="font-semibold">From the patient:</span> {note.text}</p> : null;
 
 /** Task 18a: the appointment's own provider starts and completes the visit. */
 export const VisitButtons: React.FC<{ orgId: string; appointment: Appointment; currentUser: UserRecord; onChanged: () => void }> = ({ orgId, appointment: a, currentUser, onChanged }) => {
@@ -41,7 +45,9 @@ export const formatWhen = (a: Appointment) =>
 export const ChartAppointments: React.FC<{ orgId: string; patientId: string; currentUser: UserRecord }> = ({ orgId, patientId, currentUser }) => {
   const [items, setItems] = useState<Appointment[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [prep, setPrep] = useState<Record<string, VisitPrepNote>>({});
   const reload = useCallback(() => {
+    dataService.listVisitPrep(orgId, patientId).then((l) => setPrep(Object.fromEntries(l.map((n) => [n.id, n])))).catch(() => setPrep({}));
     dataService.listPatientAppointments(orgId, patientId).then(setItems).catch((e) => setError(e instanceof Error ? e.message : 'Could not load appointments.'));
   }, [orgId, patientId]);
   useEffect(() => { reload(); }, [reload]);
@@ -68,6 +74,7 @@ export const ChartAppointments: React.FC<{ orgId: string; patientId: string; cur
             <span className={`font-semibold ${tokens.text.title}`}>{formatWhen(a)}</span>
             <span className={tokens.text.body}>{followUpLabelText(a)} with {a.providerName}{a.room ? ` · ${a.room}` : ''}</span>
           </div>
+          <PrepNote note={a.requestId ? prep[a.requestId] : undefined} />
           <VisitButtons orgId={orgId} appointment={a} currentUser={currentUser} onChanged={reload} />
         </div>
       ))}

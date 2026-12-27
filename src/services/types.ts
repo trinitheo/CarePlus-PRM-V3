@@ -23,7 +23,9 @@ import type { CoverPreview, StartCoverInput, CoverChange, ReassignPreview } from
 import type { StaffAbsence, CareRequest, CareRequestStatus, FollowUp, ContactAttempt, ContactOutcome } from '../types';
 import type { FollowUpActor, FollowUpInput } from './followups';
 import type { AppointmentActor, BookingInput, MoveInput } from './appointments';
-import type { Appointment } from '../types';
+import type { Appointment, AppointmentRequest, VisitPrepNote } from '../types';
+import type { AppointmentRequestInput } from './appointmentRequests';
+export type { AppointmentRequestInput } from './appointmentRequests';
 export type { AppointmentActor, BookingInput, MoveInput, AppointmentProvider } from './appointments';
 export type { FollowUpActor, FollowUpInput } from './followups';
 import type { RequestActor, RequestInput } from './requests';
@@ -150,11 +152,21 @@ export interface DataService {
   listPatientAppointments(orgId: string, patientId: string): Promise<Appointment[]>;
   /** Task 18a (admin): book; from a follow-up, the follow-up is marked Booked. */
   bookAppointment(orgId: string, admin: AppointmentActor, input: BookingInput): Promise<string>;
-  moveAppointment(orgId: string, appointmentId: string, input: MoveInput): Promise<void>;
+  /** Pass admin to approve input.requestId in the same save. */
+  moveAppointment(orgId: string, appointmentId: string, input: MoveInput, admin?: AppointmentActor): Promise<void>;
   confirmAppointment(orgId: string, appointmentId: string): Promise<void>;
   checkInAppointment(orgId: string, appointmentId: string, admin: AppointmentActor): Promise<void>;
   markNoShow(orgId: string, appointmentId: string, admin: AppointmentActor): Promise<void>;
-  cancelAppointment(orgId: string, appointmentId: string, reason: string, admin: AppointmentActor): Promise<void>;
+  cancelAppointment(orgId: string, appointmentId: string, reason: string, admin: AppointmentActor, requestId?: string): Promise<void>;
+
+  // Task 18b: appointment requests from the patient
+  listWaitingRequests(orgId: string): Promise<AppointmentRequest[]>;
+  listPatientRequests(orgId: string, patientId: string): Promise<AppointmentRequest[]>;
+  sendAppointmentRequest(orgId: string, patientId: string, patientUid: string, input: AppointmentRequestInput): Promise<string>;
+  withdrawRequest(orgId: string, requestId: string): Promise<void>;
+  declineRequest(orgId: string, requestId: string, reply: string, adminUid: string): Promise<void>;
+  /** Care team or patient only; the admin is refused. */
+  listVisitPrep(orgId: string, patientId: string): Promise<VisitPrepNote[]>;
   /** Task 18a (the appointment's provider). */
   startVisit(orgId: string, appointmentId: string): Promise<void>;
   completeVisit(orgId: string, appointmentId: string, provider: AppointmentActor): Promise<void>;

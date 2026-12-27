@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CalendarDays } from 'lucide-react';
-import type { Appointment, UserRecord } from '../types';
+import type { Appointment, UserRecord, VisitPrepNote } from '../types';
 import { dataService } from '../services';
 import { APPOINTMENT_STATUS_TEXT } from '../services/appointments';
 import { followUpLabelText, today } from '../services/followups';
 import { formatTime } from './admin/AppointmentForm';
 import { APPT_STYLE } from './admin/AppointmentPanel';
-import { VisitButtons } from './chart/ChartAppointments';
+import { PrepNote, VisitButtons } from './chart/ChartAppointments';
 import { tokens } from '../theme/tokens';
 
 /**
@@ -18,6 +18,7 @@ import { tokens } from '../theme/tokens';
 export const MyScheduleToday: React.FC<{ orgId: string; patientIds: string[]; currentUser: UserRecord }> = ({ orgId, patientIds, currentUser }) => {
   const navigate = useNavigate();
   const [items, setItems] = useState<Appointment[]>([]);
+  const [prep, setPrep] = useState<Record<string, VisitPrepNote>>({});
   const key = patientIds.join(',');
 
   const reload = useCallback(() => {
@@ -25,6 +26,9 @@ export const MyScheduleToday: React.FC<{ orgId: string; patientIds: string[]; cu
     Promise.all(patientIds.map((id) => dataService.listPatientAppointments(orgId, id).catch(() => [] as Appointment[])))
       .then((lists) => setItems(lists.flat().filter((a) => a.providerId === currentUser.uid && today(new Date(a.startsAt)) === t && a.status !== 'cancelled')
         .sort((a, b) => a.startsAt.localeCompare(b.startsAt))));
+    // Task 18b: the patients' notes to the care team, for today's appointments booked from a request.
+    Promise.all(patientIds.map((id) => dataService.listVisitPrep(orgId, id).catch(() => [] as VisitPrepNote[])))
+      .then((lists) => setPrep(Object.fromEntries(lists.flat().map((n) => [n.id, n]))));
   }, [orgId, key, currentUser.uid]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { reload(); }, [reload]);
 
@@ -46,6 +50,7 @@ export const MyScheduleToday: React.FC<{ orgId: string; patientIds: string[]; cu
                 <span className={tokens.text.body}>{followUpLabelText(a)}{a.room ? ` · ${a.room}` : ''}</span>
                 <span className={`px-2 py-0.5 rounded border text-xs font-semibold ${APPT_STYLE[a.status]}`}>{APPOINTMENT_STATUS_TEXT[a.status]}</span>
               </div>
+              <PrepNote note={a.requestId ? prep[a.requestId] : undefined} />
               <VisitButtons orgId={orgId} appointment={a} currentUser={currentUser} onChanged={reload} />
             </li>
           ))}

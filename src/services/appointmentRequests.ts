@@ -105,7 +105,7 @@ export async function listPatientRequests(db: Firestore, orgId: string, patientI
 
 /** Patient: send a request, and (if given) the care-team note, in one save. */
 export async function sendAppointmentRequest(
-  db: Firestore, orgId: string, patientId: string, patientName: string, patientUid: string, input: AppointmentRequestInput,
+  db: Firestore, orgId: string, patientId: string, patientUid: string, input: AppointmentRequestInput,
 ): Promise<string> {
   const schedulingNote = note(input.schedulingNote, 'note for the front desk');
   const prepNote = note(input.prepNote, 'note for your care team');
@@ -124,6 +124,9 @@ export async function sendAppointmentRequest(
   } else {
     body = { kind: 'cancel', appointmentId: input.appointmentId };
   }
+  const p = await getDoc(doc(db, 'organizations', orgId, 'patients', patientId));
+  if (!p.exists()) throw new AppointmentRequestError('Your file at this clinic was not found.');
+  const patientName = `${p.data().firstName} ${p.data().lastName}`;
   const ref = doc(reqsOf(db, orgId));
   const batch = writeBatch(db);
   batch.set(ref, {
